@@ -894,9 +894,11 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                                       : (activeValue === 1 ? 'desist.' : 'desist.')
                                 }
                               </span>
-                              <span className="block text-[8px] font-bold text-gray-500 mt-0.5">
-                                {rankPeriod === 'monthly' ? `Total: ${allTimeValue}` : `Mês: ${currentValue}`}
-                              </span>
+                              {rankPeriod === 'allTime' && (
+                                <span className="block text-[8px] font-bold text-gray-500 mt-0.5">
+                                  Mês: {currentValue}
+                                </span>
+                              )}
                               {rankMetric === 'confirmed' && rankPeriod === 'monthly' && (
                                 <span
                                   className={cn(
@@ -1005,9 +1007,11 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                                       : (activeValue === 1 ? 'desistência' : 'desistências')
                                 }
                               </span>
-                              <span className="block text-[9px] font-semibold text-gray-500 mt-0.5">
-                                {rankPeriod === 'monthly' ? `Acumulado: ${allTimeValue}` : `No mês: ${currentValue}`}
-                              </span>
+                              {rankPeriod === 'allTime' && (
+                                <span className="block text-[9px] font-semibold text-gray-500 mt-0.5">
+                                  No mês: {currentValue}
+                                </span>
+                              )}
                             </div>
                           </div>
 
