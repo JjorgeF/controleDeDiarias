@@ -850,7 +850,7 @@ export default function DayManagementModal({
             </AnimatePresence>
 
             {/* Day Configuration Section - Unified "INFOS DO DIA" */}
-            <div className="bg-brand-bg/40 border-b border-brand-border p-3 md:px-6 transition-all">
+            <div className="relative z-30 bg-brand-bg/40 border-b border-brand-border p-3 md:px-6 transition-all">
               {/* Header Bar */}
               <div 
                 onClick={() => setIsEventsExpanded(!isEventsExpanded)}
@@ -923,11 +923,11 @@ export default function DayManagementModal({
               <AnimatePresence>
                 {isEventsExpanded && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="space-y-3 pt-3 pb-1 max-h-[50vh] sm:max-h-[55vh] overflow-y-auto pr-1.5 custom-scrollbar"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18 }}
+                    className="space-y-3 pt-3 pb-1 overflow-visible"
                   >
                     {/* Toggles & Add Party Button */}
                     <div className="flex flex-wrap items-center gap-2 max-w-full">
@@ -999,7 +999,7 @@ export default function DayManagementModal({
                                       animate={{ opacity: 1, y: 0, scale: 1 }}
                                       exit={{ opacity: 0, y: -5, scale: 0.95 }}
                                       transition={{ duration: 0.15 }}
-                                      className="absolute top-full right-0 md:left-0 md:right-auto mt-2 min-w-[220px] bg-slate-900 border border-brand-border p-1.5 rounded-xl shadow-2xl z-50 flex flex-col gap-1 overflow-hidden"
+                                      className="absolute top-full left-0 mt-2 min-w-[235px] max-w-[calc(100vw-3rem)] bg-slate-900 border border-brand-border p-1.5 rounded-xl shadow-2xl z-50 flex flex-col gap-1"
                                     >
                                       <button
                                         onClick={handleAddReveillonVirada}
@@ -1119,6 +1119,9 @@ export default function DayManagementModal({
                       </button>
                     </div>
 
+                    {/* Scrollable Area for Extraordinary Details & Parties List */}
+                    {(dayConfig.isExtraordinaryOpen || normalizedParties.length > 0) && (
+                      <div className="space-y-3 max-h-[40vh] sm:max-h-[45vh] overflow-y-auto pr-1.5 custom-scrollbar">
                     {/* Integrated Abertura Extra Details & Deadline */}
                     {dayConfig.isExtraordinaryOpen && (
                       <div className="space-y-2 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 animate-in fade-in">
@@ -1618,6 +1621,8 @@ export default function DayManagementModal({
                             </span>
                           </div>
                         )}
+                      </div>
+                    )}
                       </div>
                     )}
                   </motion.div>
