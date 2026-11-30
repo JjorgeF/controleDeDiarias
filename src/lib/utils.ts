@@ -631,8 +631,27 @@ export function isReveillonViradaWorkDay(
 }
 
 /**
+ * Verifica se o registro ou configuração de turno corresponde à Colônia CCSP (férias),
+ * cujo pagamento padrão segue o fechamento mensal do CCSP (dia 15 do mês seguinte).
+ */
+export function isColoniaCcspSlot(
+  slot?: { id?: string; name?: string; partyId?: string; partyName?: string } | null
+): boolean {
+  if (!slot) return false;
+  const id = (slot.id || slot.partyId || '').toLowerCase();
+  const name = (slot.name || slot.partyName || '').toLowerCase();
+  return id.startsWith('p_col_') || name.includes('colônia') || name.includes('colonia');
+}
+
+export function isColoniaCcspWorkDay(
+  pd?: Pick<WorkDay, 'date' | 'partyId' | 'partyName'> | null
+): boolean {
+  return isColoniaCcspSlot(pd);
+}
+
+/**
  * Resolve o vencimento efetivo de um turno extra / festa considerando sobrescrita manual (customPaymentDueDate)
- * e o padrão do turno Réveillon Virada (fechamento de dezembro -> dia 15 do mês seguinte).
+ * e o padrão de turnos mensais (Réveillon Virada e Colônia CCSP -> dia 15 do mês seguinte).
  */
 export function getPartyPaymentDueDateForWorkDay(
   pd: Pick<WorkDay, 'date' | 'customPaymentDueDate' | 'partyId' | 'partyName'>,
@@ -644,7 +663,7 @@ export function getPartyPaymentDueDateForWorkDay(
       return parsed;
     }
   }
-  if (isReveillonViradaWorkDay(pd) && pd.date) {
+  if ((isReveillonViradaWorkDay(pd) || isColoniaCcspWorkDay(pd)) && pd.date) {
     const dateObj = parseISO(pd.date.includes('T') ? pd.date : `${pd.date}T12:00:00`);
     if (!isNaN(dateObj.getTime())) {
       return setDate(addMonths(startOfMonth(dateObj), 1), 15);
