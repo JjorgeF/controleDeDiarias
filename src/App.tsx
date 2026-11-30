@@ -1426,28 +1426,50 @@ export default function App() {
     }
   };
 
+  const sanitizeDayConfigPayload = (config: DayConfig): Record<string, any> => {
+    const cleanConfig: Record<string, any> = {
+      isCommon: !!config.isCommon,
+      isParty: !!config.isParty,
+      partyDeadline: config.partyDeadline || '',
+      partyTime: config.partyTime || '',
+      parties: config.parties || [],
+      isExtraordinaryOpen: !!config.isExtraordinaryOpen,
+      extraordinaryDeadline: config.extraordinaryDeadline || '',
+      extraordinaryScope: config.extraordinaryScope || 'all',
+      extraordinaryPartyIds: config.extraordinaryPartyIds || null,
+      extraordinaryCcspOpen: config.extraordinaryCcspOpen ?? null
+    };
+    if (config.extraordinaryLockedAvailabilities) {
+      cleanConfig.extraordinaryLockedAvailabilities = config.extraordinaryLockedAvailabilities;
+    }
+    return cleanConfig;
+  };
+
   const handleUpdateDayConfig = async (dateStr: string, config: DayConfig) => {
     if (!db || !isAdmin) return;
     try {
-      const cleanConfig: Record<string, any> = {
-        isCommon: !!config.isCommon,
-        isParty: !!config.isParty,
-        partyDeadline: config.partyDeadline || '',
-        partyTime: config.partyTime || '',
-        parties: config.parties || [],
-        isExtraordinaryOpen: !!config.isExtraordinaryOpen,
-        extraordinaryDeadline: config.extraordinaryDeadline || '',
-        extraordinaryScope: config.extraordinaryScope || 'all',
-        extraordinaryPartyIds: config.extraordinaryPartyIds || null,
-        extraordinaryCcspOpen: config.extraordinaryCcspOpen ?? null
-      };
-      if (config.extraordinaryLockedAvailabilities) {
-        cleanConfig.extraordinaryLockedAvailabilities = config.extraordinaryLockedAvailabilities;
-      }
+      const cleanConfig = sanitizeDayConfigPayload(config);
       const docRef = doc(db, 'settings', 'dayConfigs');
       await setDoc(docRef, { [dateStr]: cleanConfig }, { merge: true });
     } catch (error) {
       console.error("Error updating day config:", error);
+      handleFirestoreError(error, OperationType.WRITE, 'settings/dayConfigs');
+    }
+  };
+
+  const handleUpdateMultipleDayConfigs = async (updates: Record<string, DayConfig>) => {
+    if (!db || !isAdmin) return;
+    const entries = Object.entries(updates);
+    if (entries.length === 0) return;
+    try {
+      const payload: Record<string, any> = {};
+      entries.forEach(([dateStr, cfg]) => {
+        payload[dateStr] = sanitizeDayConfigPayload(cfg);
+      });
+      const docRef = doc(db, 'settings', 'dayConfigs');
+      await setDoc(docRef, payload, { merge: true });
+    } catch (error) {
+      console.error("Error updating multiple day configs:", error);
       handleFirestoreError(error, OperationType.WRITE, 'settings/dayConfigs');
     }
   };
@@ -2360,6 +2382,7 @@ export default function App() {
             onUpdateDeadline={handleUpdateDeadline}
             dayConfigs={dayConfigs}
             onUpdateDayConfig={handleUpdateDayConfig}
+            onUpdateMultipleDayConfigs={handleUpdateMultipleDayConfigs}
             onCancelWorkDay={handleCancelWorkDay}
             cancellations={cancellations}
             onDismissCancellation={handleDismissCancellation}
