@@ -21,12 +21,13 @@ import {
   CheckCircle2, 
   X,
   UserCheck,
-  ShieldCheck
+  ShieldCheck,
+  Sun
 } from 'lucide-react';
 import { Employee, DayConfig, WorkDay } from '../types';
 import { format, isSameMonth, parseISO, eachDayOfInterval, startOfMonth, endOfMonth, isToday, isWeekend, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { cn } from '../lib/utils';
+import { cn, isColoniaCcspSlot, isColoniaCcspWorkDay } from '../lib/utils';
 import * as XLSX from 'xlsx';
 
 interface MonthlyScheduleViewProps {
@@ -630,12 +631,22 @@ export default function MonthlyScheduleView({
                                 CCSP
                               </span>
                             )}
-                            {config?.parties && config.parties.length > 0 && (
-                              <span className="text-[9px] font-black text-brand-party bg-brand-party/50 border border-brand-party/30 px-1.5 py-0.2 rounded-md flex items-center gap-1">
-                                <PartyPopper size={10} className="animate-bounce" />
-                                <span>{config.parties.length} {config.parties.length === 1 ? 'Festa' : 'Festas'}</span>
+                            {config?.parties?.some(isColoniaCcspSlot) && (
+                              <span className="text-[9px] font-black text-teal-200 bg-gradient-to-r from-teal-500/25 to-amber-500/20 border border-teal-400/45 px-1.5 py-0.2 rounded-md flex items-center gap-1">
+                                <Sun size={10} className="text-amber-300 shrink-0" />
+                                <span>Colônia CCSP</span>
                               </span>
                             )}
+                            {(() => {
+                              const regularCount = (config?.parties || []).filter(p => !isColoniaCcspSlot(p)).length;
+                              if (regularCount === 0) return null;
+                              return (
+                                <span className="text-[9px] font-black text-brand-party bg-brand-party/50 border border-brand-party/30 px-1.5 py-0.2 rounded-md flex items-center gap-1">
+                                  <PartyPopper size={10} className="animate-bounce" />
+                                  <span>{regularCount} {regularCount === 1 ? 'Festa' : 'Festas'}</span>
+                                </span>
+                              );
+                            })()}
                             {config?.isExtraordinaryOpen && (
                               <span className="text-[9px] font-black text-amber-300 bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.2 rounded-md flex items-center gap-1">
                                 <Zap size={10} className="fill-amber-400" />
@@ -670,12 +681,14 @@ export default function MonthlyScheduleView({
                         const groupedMap: Record<string, {
                           label: string;
                           isParty: boolean;
+                          isColonia: boolean;
                           partyName?: string;
                           items: typeof dayItems;
                         }> = {};
 
                         dayItems.forEach(item => {
                           const isParty = item.workDay.type === 'party';
+                          const isColonia = isParty && isColoniaCcspWorkDay(item.workDay);
                           const shiftTime = item.workDay.shift || (isParty ? 'Festa' : 'CCSP (Horário Padrão)');
                           const groupKey = isParty 
                             ? `party_${item.workDay.partyName || 'festa'}_${shiftTime}` 
@@ -685,6 +698,7 @@ export default function MonthlyScheduleView({
                             groupedMap[groupKey] = {
                               label: shiftTime,
                               isParty,
+                              isColonia,
                               partyName: item.workDay.partyName,
                               items: []
                             };
@@ -728,22 +742,28 @@ export default function MonthlyScheduleView({
                           <>
                             {sortedGroups.map(([groupKey, group]) => {
                           const isCoordination = !group.isParty && (group.label || '').toLowerCase().includes('coordena');
-                          const headerText = group.isParty
-                            ? `🎉 ${group.partyName || 'Festa'}${group.label && group.label !== 'Festa' ? ` (${group.label})` : ''}`
-                            : group.label;
+                          const headerText = group.isColonia
+                            ? `${group.partyName || 'Colônia CCSP'}${group.label && group.label !== 'Festa' ? ` (${group.label})` : ''}`
+                            : group.isParty
+                              ? `🎉 ${group.partyName || 'Festa'}${group.label && group.label !== 'Festa' ? ` (${group.label})` : ''}`
+                              : group.label;
 
                           return (
                             <div key={groupKey} className="space-y-1.5">
                               <div className={cn(
                                 "flex items-center justify-between text-[10px] font-extrabold px-2.5 py-1 rounded-lg border transition-all shadow-sm",
-                                group.isParty
-                                  ? "bg-brand-party text-white border-brand-party/80 ring-1 ring-brand-party/30 shadow-md"
-                                  : isCoordination
-                                    ? "bg-cyan-950/80 text-cyan-200 border-cyan-500/60 ring-1 ring-cyan-500/20"
-                                    : "bg-brand-primary/10 text-brand-primary border-brand-primary/20"
+                                group.isColonia
+                                  ? "bg-gradient-to-r from-teal-500/25 via-cyan-500/20 to-amber-500/20 text-teal-100 border-teal-400/50 ring-1 ring-teal-400/30 shadow-md"
+                                  : group.isParty
+                                    ? "bg-brand-party text-white border-brand-party/80 ring-1 ring-brand-party/30 shadow-md"
+                                    : isCoordination
+                                      ? "bg-cyan-950/80 text-cyan-200 border-cyan-500/60 ring-1 ring-cyan-500/20"
+                                      : "bg-brand-primary/10 text-brand-primary border-brand-primary/20"
                               )}>
                                 <span className="truncate flex items-center gap-1.5">
-                                  {group.isParty ? (
+                                  {group.isColonia ? (
+                                    <Sun size={12} className="shrink-0 text-amber-300" />
+                                  ) : group.isParty ? (
                                     <PartyPopper size={12} className="shrink-0 text-brand-party" />
                                   ) : isCoordination ? (
                                     <ShieldCheck size={12} className="shrink-0 text-cyan-300" />
@@ -752,7 +772,7 @@ export default function MonthlyScheduleView({
                                   )}
                                   <span className="truncate font-black">{headerText}</span>
                                 </span>
-                                <span className={cn("text-[9px] font-bold ml-1.5 shrink-0", group.isParty ? "text-brand-party/90" : isCoordination ? "text-cyan-200/90" : "text-gray-400")}>
+                                <span className={cn("text-[9px] font-bold ml-1.5 shrink-0", group.isColonia ? "text-amber-200" : group.isParty ? "text-brand-party/90" : isCoordination ? "text-cyan-200/90" : "text-gray-400")}>
                                   {group.items.length} {group.items.length === 1 ? 'pessoa' : 'pessoas'}
                                 </span>
                               </div>
@@ -768,9 +788,11 @@ export default function MonthlyScheduleView({
                                         "flex items-center justify-between gap-2 p-1.5 rounded-xl transition-all border text-xs",
                                         isThisHighlighted
                                           ? "bg-amber-500/20 border-amber-500/60 text-white font-bold ring-1 ring-amber-500/40 shadow-sm"
-                                          : group.isParty
-                                            ? "bg-brand-party/40 border-brand-party/30 hover:border-brand-party/60 text-gray-200"
-                                            : "bg-brand-bg/70 border-brand-border/60 hover:border-brand-primary/30 text-gray-200"
+                                          : group.isColonia
+                                            ? "bg-teal-500/10 border-teal-400/30 hover:border-teal-300/60 text-gray-200"
+                                            : group.isParty
+                                              ? "bg-brand-party/40 border-brand-party/30 hover:border-brand-party/60 text-gray-200"
+                                              : "bg-brand-bg/70 border-brand-border/60 hover:border-brand-primary/30 text-gray-200"
                                       )}
                                     >
                                       {/* Recreador Info */}
@@ -836,17 +858,34 @@ export default function MonthlyScheduleView({
 
                             {unassignedParties.length > 0 && (
                               <div className="space-y-1.5 pt-1">
-                                {unassignedParties.map((p, idx) => (
-                                  <div key={p.id || idx} className="flex items-center justify-between text-[10px] font-extrabold px-2.5 py-1 rounded-lg border bg-brand-party/30 text-brand-party border-brand-party/30">
-                                    <span className="truncate flex items-center gap-1.5">
-                                      <PartyPopper size={12} className="text-brand-party shrink-0" />
-                                      <span className="truncate font-black">🎉 {p.name} {p.time ? `(${p.time})` : ''}</span>
-                                    </span>
-                                    <span className="text-[9px] font-bold text-brand-party/60 shrink-0 ml-1">
-                                      0 escalados
-                                    </span>
-                                  </div>
-                                ))}
+                                {unassignedParties.map((p, idx) => {
+                                  const isColoniaSlot = isColoniaCcspSlot(p);
+                                  return (
+                                    <div
+                                      key={p.id || idx}
+                                      className={cn(
+                                        "flex items-center justify-between text-[10px] font-extrabold px-2.5 py-1 rounded-lg border",
+                                        isColoniaSlot
+                                          ? "bg-gradient-to-r from-teal-500/20 to-amber-500/15 text-teal-200 border-teal-400/40"
+                                          : "bg-brand-party/30 text-brand-party border-brand-party/30"
+                                      )}
+                                    >
+                                      <span className="truncate flex items-center gap-1.5">
+                                        {isColoniaSlot ? (
+                                          <Sun size={12} className="text-amber-300 shrink-0" />
+                                        ) : (
+                                          <PartyPopper size={12} className="text-brand-party shrink-0" />
+                                        )}
+                                        <span className="truncate font-black">
+                                          {isColoniaSlot ? `${p.name} ${p.time ? `(${p.time})` : ''}` : `🎉 ${p.name} ${p.time ? `(${p.time})` : ''}`}
+                                        </span>
+                                      </span>
+                                      <span className={cn("text-[9px] font-bold shrink-0 ml-1", isColoniaSlot ? "text-teal-200/75" : "text-brand-party/60")}>
+                                        0 escalados
+                                      </span>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
                           </>
@@ -922,11 +961,23 @@ export default function MonthlyScheduleView({
                                 Dia CCSP
                               </span>
                             )}
-                            {config?.parties?.map((p, idx) => (
-                              <span key={p.id || idx} className="text-[10px] font-black text-brand-party bg-brand-party/50 border border-brand-party/30 px-2 py-0.5 rounded-md">
-                                🎉 {p.name} {p.time && `(${p.time})`}
-                              </span>
-                            ))}
+                            {config?.parties?.map((p, idx) => {
+                              const isCol = isColoniaCcspSlot(p);
+                              return (
+                                <span
+                                  key={p.id || idx}
+                                  className={cn(
+                                    "text-[10px] font-black px-2 py-0.5 rounded-md border inline-flex items-center gap-1",
+                                    isCol
+                                      ? "text-teal-200 bg-gradient-to-r from-teal-500/25 to-amber-500/20 border-teal-400/45"
+                                      : "text-brand-party bg-brand-party/50 border-brand-party/30"
+                                  )}
+                                >
+                                  {isCol ? <Sun size={10} className="text-amber-300 shrink-0" /> : <span>🎉</span>}
+                                  <span>{p.name} {p.time && `(${p.time})`}</span>
+                                </span>
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
@@ -962,9 +1013,12 @@ export default function MonthlyScheduleView({
                           }
                         }
 
-                        const displayLabel = isParty
-                          ? (resolvedPartyName ? `Festa: ${resolvedPartyName}` : (workDay.shift || 'Festa'))
-                          : (workDay.shift || 'CCSP');
+                        const isColonia = isParty && isColoniaCcspWorkDay({ ...workDay, partyName: resolvedPartyName });
+                        const displayLabel = isColonia
+                          ? (resolvedPartyName || 'Colônia CCSP')
+                          : isParty
+                            ? (resolvedPartyName ? `Festa: ${resolvedPartyName}` : (workDay.shift || 'Festa'))
+                            : (workDay.shift || 'CCSP');
 
                         return (
                           <div 
@@ -991,12 +1045,15 @@ export default function MonthlyScheduleView({
                             </div>
 
                             <span className={cn(
-                              "text-[10px] font-bold px-2 py-1 rounded-lg border shrink-0 ml-2 truncate max-w-[150px]",
-                              isParty
-                                ? "bg-brand-party/80 text-brand-party border-brand-party/40"
-                                : "bg-brand-bg border-brand-border text-brand-primary"
+                              "text-[10px] font-bold px-2 py-1 rounded-lg border shrink-0 ml-2 truncate max-w-[150px] inline-flex items-center gap-1",
+                              isColonia
+                                ? "bg-teal-500/20 text-teal-200 border-teal-400/45"
+                                : isParty
+                                  ? "bg-brand-party/80 text-brand-party border-brand-party/40"
+                                  : "bg-brand-bg border-brand-border text-brand-primary"
                             )}>
-                              {displayLabel}
+                              {isColonia && <Sun size={11} className="text-amber-300 shrink-0" />}
+                              <span className="truncate">{displayLabel}</span>
                             </span>
                           </div>
                         );
@@ -1036,12 +1093,22 @@ export default function MonthlyScheduleView({
                           Dia CCSP
                         </span>
                       )}
-                      {modalConfig?.parties && modalConfig.parties.length > 0 && (
-                        <span className="text-[10px] font-extrabold text-brand-party bg-brand-party/60 border border-brand-party/40 px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <PartyPopper size={11} />
-                          <span>{modalConfig.parties.length} {modalConfig.parties.length === 1 ? 'Festa' : 'Festas'}</span>
+                      {modalConfig?.parties?.some(isColoniaCcspSlot) && (
+                        <span className="text-[10px] font-extrabold text-teal-200 bg-gradient-to-r from-teal-500/25 to-amber-500/20 border border-teal-400/45 px-2 py-0.5 rounded-md flex items-center gap-1">
+                          <Sun size={11} className="text-amber-300 shrink-0" />
+                          <span>Colônia CCSP</span>
                         </span>
                       )}
+                      {(() => {
+                        const regularCount = (modalConfig?.parties || []).filter(p => !isColoniaCcspSlot(p)).length;
+                        if (regularCount === 0) return null;
+                        return (
+                          <span className="text-[10px] font-extrabold text-brand-party bg-brand-party/60 border border-brand-party/40 px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <PartyPopper size={11} />
+                            <span>{regularCount} {regularCount === 1 ? 'Festa' : 'Festas'}</span>
+                          </span>
+                        );
+                      })()}
                       {modalConfig?.isExtraordinaryOpen && (
                         <span className="text-[10px] font-extrabold text-amber-300 bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 rounded-md flex items-center gap-1">
                           <Zap size={11} className="fill-amber-400" />
@@ -1064,22 +1131,39 @@ export default function MonthlyScheduleView({
 
               {/* Day Events Info */}
               {modalConfig?.parties && modalConfig.parties.length > 0 && (
-                <div className="p-3 bg-brand-party/30 border-b border-brand-party/20 space-y-1.5">
-                  <p className="text-[11px] font-black text-brand-party uppercase tracking-wider flex items-center gap-1">
-                    <PartyPopper size={12} /> Festas & Eventos Agendados
+                <div className="p-3 bg-brand-party/20 border-b border-brand-border/60 space-y-1.5">
+                  <p className="text-[11px] font-black text-brand-muted uppercase tracking-wider flex items-center gap-1">
+                    <PartyPopper size={12} /> Programações & Eventos Agendados
                   </p>
-                  {modalConfig.parties.map((p, idx) => (
-                    <div key={p.id || idx} className="flex items-center justify-between text-xs text-brand-party bg-brand-party/30 p-2 rounded-xl border border-brand-party/20">
-                      <span className="font-bold truncate flex items-center gap-1.5">
-                        <span>🎉</span> {p.name}
-                      </span>
-                      {p.time && (
-                        <span className="text-xs font-mono font-bold text-brand-party bg-brand-party px-2 py-0.5 rounded-md border border-brand-party/30 shrink-0 ml-2">
-                          {p.time}
+                  {modalConfig.parties.map((p, idx) => {
+                    const isCol = isColoniaCcspSlot(p);
+                    return (
+                      <div
+                        key={p.id || idx}
+                        className={cn(
+                          "flex items-center justify-between text-xs p-2 rounded-xl border",
+                          isCol
+                            ? "text-teal-200 bg-gradient-to-r from-teal-500/20 to-amber-500/15 border-teal-400/40"
+                            : "text-brand-party bg-brand-party/30 border-brand-party/20"
+                        )}
+                      >
+                        <span className="font-bold truncate flex items-center gap-1.5">
+                          {isCol ? <Sun size={13} className="text-amber-300 shrink-0" /> : <span>🎉</span>}
+                          <span>{p.name}</span>
                         </span>
-                      )}
-                    </div>
-                  ))}
+                        {p.time && (
+                          <span className={cn(
+                            "text-xs font-mono font-bold px-2 py-0.5 rounded-md border shrink-0 ml-2",
+                            isCol
+                              ? "text-amber-200 bg-teal-950/70 border-teal-400/35"
+                              : "text-brand-party bg-brand-party border-brand-party/30"
+                          )}>
+                            {p.time}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1141,20 +1225,27 @@ export default function MonthlyScheduleView({
                               modalPartyName = modalConfig.parties[0].name;
                             }
                           }
+                          const isModalColonia = isModalParty && isColoniaCcspWorkDay({ ...workDay, partyName: modalPartyName });
 
                           return (
                             <div className="text-right shrink-0">
                               <span className={cn(
-                                "text-xs font-black px-2.5 py-1 rounded-lg border inline-block",
-                                isModalParty
-                                  ? "bg-brand-party text-brand-party border-brand-party/40"
-                                  : "bg-brand-primary/15 text-brand-primary border-brand-primary/30"
+                                "text-xs font-black px-2.5 py-1 rounded-lg border inline-flex items-center gap-1",
+                                isModalColonia
+                                  ? "bg-teal-500/20 text-teal-200 border-teal-400/45"
+                                  : isModalParty
+                                    ? "bg-brand-party text-brand-party border-brand-party/40"
+                                    : "bg-brand-primary/15 text-brand-primary border-brand-primary/30"
                               )}>
-                                {workDay.shift || (isModalParty ? (modalPartyName ? `Festa: ${modalPartyName}` : 'Festa') : 'CCSP')}
+                                {isModalColonia && <Sun size={12} className="text-amber-300 shrink-0" />}
+                                <span>{workDay.shift || (isModalParty ? (modalPartyName ? (isModalColonia ? modalPartyName : `Festa: ${modalPartyName}`) : 'Festa') : 'CCSP')}</span>
                               </span>
                               {isModalParty && modalPartyName && workDay.shift && (
-                                <p className="text-[10px] text-brand-party font-medium mt-0.5 truncate max-w-[140px]">
-                                  🎉 {modalPartyName}
+                                <p className={cn(
+                                  "text-[10px] font-medium mt-0.5 truncate max-w-[140px] ml-auto",
+                                  isModalColonia ? "text-teal-300" : "text-brand-party"
+                                )}>
+                                  {isModalColonia ? `☀️ ${modalPartyName}` : `🎉 ${modalPartyName}`}
                                 </p>
                               )}
                             </div>

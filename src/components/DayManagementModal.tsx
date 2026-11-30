@@ -1,9 +1,9 @@
 import React from 'react';
-import { X, Search, UserPlus, UserMinus, Clock, Copy, ClipboardPaste, Users, Plus, Trash2, PartyPopper, ChevronDown, ChevronUp, Zap, Lock, ShieldCheck, Target, Check, Wrench, Briefcase, Moon, AlertTriangle, Sparkles, DollarSign, Calendar } from 'lucide-react';
+import { X, Search, UserPlus, UserMinus, Clock, Copy, ClipboardPaste, Users, Plus, Trash2, PartyPopper, ChevronDown, ChevronUp, Zap, Lock, ShieldCheck, Target, Check, Wrench, Briefcase, Moon, AlertTriangle, Sparkles, DollarSign, Calendar, Sun } from 'lucide-react';
 import { Employee, WorkDay, DayType, DayConfig, PartyConfig, SpecialPayMode } from '../types';
 import { format, isSunday, parseISO, addMonths, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { cn, formatCurrency, checkShiftsOverlap, isReveillonViradaWorkDay } from '../lib/utils';
+import { cn, formatCurrency, checkShiftsOverlap, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import ShiftSelector from './ShiftSelector';
 import DayWorkModeEditor from './DayWorkModeEditor';
@@ -18,7 +18,9 @@ interface DayManagementModalProps {
   onCopyTeam: () => void;
   onPasteTeam: () => void;
   dayConfig: DayConfig;
+  allDayConfigs?: Record<string, DayConfig>;
   onUpdateDayConfig: (dateStr: string, config: DayConfig) => void;
+  onUpdateMultipleDayConfigs?: (updates: Record<string, DayConfig>) => Promise<void> | void;
   isAdmin?: boolean;
   isReadOnly?: boolean;
 }
@@ -33,7 +35,9 @@ export default function DayManagementModal({
   onCopyTeam,
   onPasteTeam,
   dayConfig,
+  allDayConfigs,
   onUpdateDayConfig,
+  onUpdateMultipleDayConfigs,
   isAdmin = true,
   isReadOnly = false
 }: DayManagementModalProps) {
@@ -43,6 +47,7 @@ export default function DayManagementModal({
   const [expandedPartyPayId, setExpandedPartyPayId] = React.useState<string | null>(null);
   const [isEventsExpanded, setIsEventsExpanded] = React.useState(true);
   const [isApoioMenuOpen, setIsApoioMenuOpen] = React.useState(false);
+  const [coloniaWeekApplied, setColoniaWeekApplied] = React.useState(false);
   const [manualOverrideTarget, setManualOverrideTarget] = React.useState<{
     employee: Employee;
     targetType: 'common' | 'party';
@@ -54,6 +59,9 @@ export default function DayManagementModal({
   const selectedDayStr = selectedDay ? format(selectedDay, 'yyyy-MM-dd') : '';
   const isNewYearsEve = selectedDayStr.endsWith('-12-31');
   const isNewYearsDay = selectedDayStr.endsWith('-01-01');
+  const isColoniaWeekDay = Boolean(
+    selectedDay && selectedDay.getMonth() === 0 && selectedDay.getDate() >= 18 && selectedDay.getDate() <= 22
+  );
 
   // Normalize parties list
   const normalizedParties: PartyConfig[] = React.useMemo(() => {
@@ -166,13 +174,109 @@ export default function DayManagementModal({
   const isSlotCoord = (p: PartyConfig) => (p.name || '').toLowerCase().includes('coordena');
   const isSlotOffice = (p: PartyConfig) => (p.name || '').toLowerCase().includes('escritório') || (p.name || '').toLowerCase().includes('escritorio');
   const isSlotJanitor = (p: PartyConfig) => (p.name || '').toLowerCase().includes('zelador');
+  const isSlotColonia = (p: PartyConfig) => isColoniaCcspSlot(p);
   const isSlotSpecial = (p: PartyConfig) =>
-    Boolean(p.isSpecialShift) ||
-    (p.name || '').toLowerCase().includes('réveillon') ||
-    (p.name || '').toLowerCase().includes('reveillon') ||
-    (p.name || '').toLowerCase().includes('virada') ||
-    (p.name || '').toLowerCase().includes('ano novo') ||
-    (p.name || '').toLowerCase().includes('turno');
+    !isSlotColonia(p) && (
+      Boolean(p.isSpecialShift) ||
+      (p.name || '').toLowerCase().includes('réveillon') ||
+      (p.name || '').toLowerCase().includes('reveillon') ||
+      (p.name || '').toLowerCase().includes('virada') ||
+      (p.name || '').toLowerCase().includes('ano novo') ||
+      (p.name || '').toLowerCase().includes('turno')
+    );
+
+  const hasColoniaInDay = React.useMemo(
+    () => normalizedParties.some(p => isSlotColonia(p)),
+    [normalizedParties]
+  );
+
+  const isColoniaWeekFullyApplied = React.useMemo(() => {
+    if (!selectedDay || !isColoniaWeekDay) return false;
+    const year = selectedDay.getFullYear();
+    return [18, 19, 20, 21, 22].every(d => {
+      const dStr = `${year}-01-${String(d).padStart(2, '0')}`;
+      const cfg = dStr === selectedDayStr ? dayConfig : allDayConfigs?.[dStr];
+      if (!cfg) return false;
+      const list = cfg.parties && cfg.parties.length > 0 ? cfg.parties : [];
+      return list.some(p => isColoniaCcspSlot(p));
+    });
+  }, [selectedDay, isColoniaWeekDay, selectedDayStr, dayConfig, allDayConfigs]);
+
+  const handleAddColoniaCcsp = () => {
+    const existing = normalizedParties.find(p => isSlotColonia(p));
+    if (existing) {
+      setIsEventsExpanded(true);
+      setIsApoioMenuOpen(false);
+      return;
+    }
+    const newId = 'p_col_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 5);
+    const newColonia: PartyConfig = {
+      id: newId,
+      name: 'Colônia CCSP',
+      time: '09h até 17h',
+      isSpecialShift: true,
+      customPayMode: 'default_daily'
+    };
+    const updatedParties = [...normalizedParties, newColonia];
+    onUpdateDayConfig(selectedDayStr, {
+      ...dayConfig,
+      isParty: true,
+      parties: updatedParties
+    });
+    setIsEventsExpanded(true);
+    setIsApoioMenuOpen(false);
+  };
+
+  const handleApplyColoniaWeekPreset = async () => {
+    if (!selectedDay) return;
+    const year = selectedDay.getFullYear();
+    const updates: Record<string, DayConfig> = {};
+
+    [18, 19, 20, 21, 22].forEach(d => {
+      const dStr = `${year}-01-${String(d).padStart(2, '0')}`;
+      const existing = dStr === selectedDayStr
+        ? dayConfig
+        : (allDayConfigs?.[dStr] || { isCommon: false, isParty: false, partyTime: '' });
+      const existingParties: PartyConfig[] = existing.parties && existing.parties.length > 0
+        ? existing.parties
+        : existing.isParty
+          ? [{ id: 'default_party', name: 'Festa', time: existing.partyTime || '' }]
+          : [];
+
+      const hasColonia = existingParties.some(p => isColoniaCcspSlot(p));
+      const nextParties = hasColonia
+        ? existingParties
+        : [
+            ...existingParties,
+            {
+              id: `p_col_${dStr.replace(/-/g, '')}_${Math.random().toString(36).substring(2, 5)}`,
+              name: 'Colônia CCSP',
+              time: '09h até 17h',
+              isSpecialShift: true,
+              customPayMode: 'default_daily' as SpecialPayMode
+            }
+          ];
+
+      updates[dStr] = {
+        ...existing,
+        isCommon: !!existing.isCommon,
+        isParty: nextParties.length > 0,
+        parties: nextParties
+      };
+    });
+
+    if (onUpdateMultipleDayConfigs) {
+      await onUpdateMultipleDayConfigs(updates);
+    } else {
+      Object.entries(updates).forEach(([dStr, cfg]) => {
+        onUpdateDayConfig(dStr, cfg);
+      });
+    }
+
+    setIsEventsExpanded(true);
+    setColoniaWeekApplied(true);
+    setTimeout(() => setColoniaWeekApplied(false), 2600);
+  };
 
   const handleAddReveillonVirada = () => {
     const existing = normalizedParties.find(p =>
@@ -762,14 +866,30 @@ export default function DayManagementModal({
             className="bg-brand-card border border-brand-border w-full max-w-3xl md:max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[90vh] max-h-[90vh]"
           >
             {/* Header */}
-            <div className="p-4 md:p-6 border-b border-brand-border flex items-center justify-between bg-brand-bg/30">
+            <div className={cn(
+              "p-4 md:p-6 border-b border-brand-border flex items-center justify-between transition-colors",
+              hasColoniaInDay
+                ? "bg-gradient-to-r from-teal-950/60 via-cyan-950/40 to-amber-950/30"
+                : "bg-brand-bg/30"
+            )}>
               <div className="flex items-center gap-3 md:gap-4">
-                <div className="w-10 h-10 md:w-12 md:h-12 bg-brand-primary/20 rounded-xl flex items-center justify-center text-brand-primary shrink-0">
-                  <Users size={20} className="md:w-6 md:h-6" />
+                <div className={cn(
+                  "w-10 h-10 md:w-12 md:h-12 rounded-xl flex items-center justify-center shrink-0",
+                  hasColoniaInDay
+                    ? "bg-gradient-to-br from-teal-500/25 to-amber-400/25 border border-teal-400/40 text-amber-300"
+                    : "bg-brand-primary/20 text-brand-primary"
+                )}>
+                  {hasColoniaInDay ? <Sun size={22} className="md:w-6 md:h-6 text-amber-300" /> : <Users size={20} className="md:w-6 md:h-6" />}
                 </div>
                 <div>
-                  <h3 className="text-lg md:text-2xl font-black text-white capitalize leading-tight">
-                    {format(selectedDay, "dd 'de' MMMM", { locale: ptBR })}
+                  <h3 className="text-lg md:text-2xl font-black text-white capitalize leading-tight flex items-center gap-2 flex-wrap">
+                    <span>{format(selectedDay, "dd 'de' MMMM", { locale: ptBR })}</span>
+                    {hasColoniaInDay && (
+                      <span className="text-[10px] md:text-xs font-extrabold text-teal-200 bg-teal-500/20 border border-teal-400/45 px-2 py-0.5 rounded-md inline-flex items-center gap-1 normal-case">
+                        <Sun size={11} className="text-amber-300" />
+                        Colônia CCSP
+                      </span>
+                    )}
                   </h3>
                   <p className="text-xs md:text-sm text-gray-400 font-medium">{format(selectedDay, "EEEE", { locale: ptBR })}</p>
                 </div>
@@ -877,15 +997,21 @@ export default function DayManagementModal({
                       CCSP
                     </span>
                   )}
-                  {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p)).length > 0 && (
+                  {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p) && !isSlotColonia(p)).length > 0 && (
                     <span className="text-[10px] font-bold text-brand-party bg-brand-party/40 border border-brand-party/30 px-2 py-0.5 rounded-md flex items-center gap-1">
                       <span>🎉</span>
                       <span>
-                        {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p)).length}{' '}
-                        {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p)).length === 1 ? 'Festa' : 'Festas'}
+                        {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p) && !isSlotColonia(p)).length}{' '}
+                        {normalizedParties.filter(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p) && !isSlotColonia(p)).length === 1 ? 'Festa' : 'Festas'}
                       </span>
                     </span>
                   )}
+                  {normalizedParties.filter(p => isSlotColonia(p)).map((col, colIdx) => (
+                    <span key={`${col.id || 'col'}_${colIdx}`} className="text-[10px] font-bold text-teal-200 bg-teal-500/20 border border-teal-400/50 px-2 py-0.5 rounded-md flex items-center gap-1">
+                      <Sun size={11} className="text-amber-300" />
+                      <span>{col.name}</span>
+                    </span>
+                  ))}
                   {normalizedParties.filter(p => isSlotSpecial(p)).map((sp, spIdx) => (
                     <span key={`${sp.id || 'sp'}_${spIdx}`} className="text-[10px] font-bold text-amber-200 bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 rounded-md flex items-center gap-1">
                       <Sparkles size={11} className="text-amber-300" />
@@ -952,13 +1078,14 @@ export default function DayManagementModal({
                       </button>
 
                       {(() => {
-                        const hasRegularParties = normalizedParties.some(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p));
+                        const hasRegularParties = normalizedParties.some(p => !isSlotCoord(p) && !isSlotOffice(p) && !isSlotJanitor(p) && !isSlotSpecial(p) && !isSlotColonia(p));
                         const hasCoordination = normalizedParties.some(p => isSlotCoord(p));
                         const hasOffice = normalizedParties.some(p => isSlotOffice(p));
                         const hasJanitor = normalizedParties.some(p => isSlotJanitor(p));
                         const hasSpecial = normalizedParties.some(p => isSlotSpecial(p));
+                        const hasColonia = normalizedParties.some(p => isSlotColonia(p));
                         
-                        const hasAnyApoio = hasCoordination || hasOffice || hasJanitor || hasSpecial;
+                        const hasAnyApoio = hasCoordination || hasOffice || hasJanitor || hasSpecial || hasColonia;
 
                         return (
                           <>
@@ -999,8 +1126,24 @@ export default function DayManagementModal({
                                       animate={{ opacity: 1, y: 0, scale: 1 }}
                                       exit={{ opacity: 0, y: -5, scale: 0.95 }}
                                       transition={{ duration: 0.15 }}
-                                      className="absolute top-full left-0 mt-2 min-w-[235px] max-w-[calc(100vw-3rem)] bg-slate-900 border border-brand-border p-1.5 rounded-xl shadow-2xl z-50 flex flex-col gap-1"
+                                      className="absolute top-full left-0 mt-2 min-w-[255px] max-w-[calc(100vw-3rem)] bg-slate-900 border border-brand-border p-1.5 rounded-xl shadow-2xl z-50 flex flex-col gap-1"
                                     >
+                                      <button
+                                        onClick={handleAddColoniaCcsp}
+                                        className={cn(
+                                          "w-full text-left px-3 py-2.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors border",
+                                          hasColonia
+                                            ? "bg-teal-500/20 text-teal-100 border-teal-400/40"
+                                            : "bg-teal-500/10 hover:bg-teal-500/20 text-teal-200 border-teal-500/25"
+                                        )}
+                                      >
+                                        <Sun size={15} className="text-amber-300 shrink-0" />
+                                        <div className="flex flex-col leading-tight">
+                                          <span>Colônia CCSP</span>
+                                          <span className="text-[10px] text-teal-300/80 font-medium">09h às 17h (Diária CCSP)</span>
+                                        </div>
+                                      </button>
+
                                       <button
                                         onClick={handleAddReveillonVirada}
                                         className={cn(
@@ -1062,6 +1205,37 @@ export default function DayManagementModal({
                                 )}
                               </AnimatePresence>
                             </div>
+
+                            {isColoniaWeekDay && (
+                              <button
+                                type="button"
+                                onClick={handleApplyColoniaWeekPreset}
+                                className={cn(
+                                  "px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all active:scale-95 border shadow-sm",
+                                  coloniaWeekApplied || isColoniaWeekFullyApplied
+                                    ? "bg-teal-500/25 hover:bg-teal-500/35 text-teal-100 border-teal-400/60"
+                                    : "bg-gradient-to-r from-teal-500/20 to-amber-500/15 hover:from-teal-500/30 hover:to-amber-500/25 text-teal-100 border-teal-400/50"
+                                )}
+                                title="Ativa Colônia CCSP (09h às 17h, diária CCSP) nos dias 18 a 22 de Janeiro preservando CCSP e festas existentes"
+                              >
+                                {coloniaWeekApplied ? (
+                                  <>
+                                    <Check size={14} className="text-teal-300 shrink-0" />
+                                    <span>Semana 18–22/01 Aplicada!</span>
+                                  </>
+                                ) : isColoniaWeekFullyApplied ? (
+                                  <>
+                                    <Sun size={14} className="text-amber-300 shrink-0" />
+                                    <span>Semana Colônia Ativa (18–22/01)</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Sun size={14} className="text-amber-300 shrink-0" />
+                                    <span>Aplicar Semana Colônia (18–22/01)</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
 
                             {(isNewYearsEve || isNewYearsDay) && (
                               <button
@@ -1226,19 +1400,22 @@ export default function DayManagementModal({
                                 const isCoord = (p.name || '').toLowerCase().includes('coordena');
                                 const isOffice = (p.name || '').toLowerCase().includes('escritório') || (p.name || '').toLowerCase().includes('escritorio');
                                 const isJanitor = (p.name || '').toLowerCase().includes('zelador');
+                                const isColonia = isSlotColonia(p);
 
                                 return (
                                   <label 
                                     key={`${p.id || 'p'}_${pIdx}`} 
                                     className={cn(
                                       "flex items-center justify-between p-2 rounded-lg border cursor-pointer transition-all",
-                                      isCoord
-                                        ? "bg-cyan-950/40 border-cyan-500/40 hover:bg-cyan-950/60"
-                                        : isOffice
-                                          ? "bg-blue-950/40 border-blue-500/40 hover:bg-blue-950/60"
-                                          : isJanitor
-                                            ? "bg-zinc-950/40 border-zinc-500/40 hover:bg-zinc-900/60"
-                                            : "bg-brand-party/30 border-brand-party/30 hover:bg-brand-party/50"
+                                      isColonia
+                                        ? "bg-teal-950/45 border-teal-400/45 hover:bg-teal-950/65"
+                                        : isCoord
+                                          ? "bg-cyan-950/40 border-cyan-500/40 hover:bg-cyan-950/60"
+                                          : isOffice
+                                            ? "bg-blue-950/40 border-blue-500/40 hover:bg-blue-950/60"
+                                            : isJanitor
+                                              ? "bg-zinc-950/40 border-zinc-500/40 hover:bg-zinc-900/60"
+                                              : "bg-brand-party/30 border-brand-party/30 hover:bg-brand-party/50"
                                     )}
                                   >
                                     <div className="flex items-center gap-2">
@@ -1284,19 +1461,23 @@ export default function DayManagementModal({
                                         }}
                                         className={cn(
                                           "rounded w-4 h-4 cursor-pointer",
-                                          isCoord 
-                                            ? "border-cyan-400 text-cyan-500 focus:ring-cyan-500" 
-                                            : isOffice 
-                                              ? "border-blue-400 text-blue-500 focus:ring-blue-500" 
-                                              : isJanitor 
-                                                ? "border-zinc-400 text-zinc-400 focus:ring-zinc-400" 
-                                                : isSlotSpecial(p)
-                                                  ? "border-amber-400 text-amber-500 focus:ring-amber-500"
-                                                  : "border-brand-party text-brand-party focus:ring-brand-party"
+                                          isColonia
+                                            ? "border-teal-400 text-teal-500 focus:ring-teal-500"
+                                            : isCoord 
+                                              ? "border-cyan-400 text-cyan-500 focus:ring-cyan-500" 
+                                              : isOffice 
+                                                ? "border-blue-400 text-blue-500 focus:ring-blue-500" 
+                                                : isJanitor 
+                                                  ? "border-zinc-400 text-zinc-400 focus:ring-zinc-400" 
+                                                  : isSlotSpecial(p)
+                                                    ? "border-amber-400 text-amber-500 focus:ring-amber-500"
+                                                    : "border-brand-party text-brand-party focus:ring-brand-party"
                                         )}
                                       />
                                       <div className="flex items-center gap-1.5">
-                                        {isCoord ? (
+                                        {isColonia ? (
+                                          <Sun size={14} className="text-amber-300 shrink-0" />
+                                        ) : isCoord ? (
                                           <ShieldCheck size={14} className="text-cyan-400 shrink-0" />
                                         ) : isOffice ? (
                                           <Briefcase size={14} className="text-blue-400 shrink-0" />
@@ -1309,7 +1490,7 @@ export default function DayManagementModal({
                                         )}
                                         <span className={cn(
                                           "text-xs font-bold",
-                                          isCoord ? "text-cyan-300" : isOffice ? "text-blue-300" : isJanitor ? "text-zinc-300" : isSlotSpecial(p) ? "text-amber-200" : "text-brand-party"
+                                          isColonia ? "text-teal-200" : isCoord ? "text-cyan-300" : isOffice ? "text-blue-300" : isJanitor ? "text-zinc-300" : isSlotSpecial(p) ? "text-amber-200" : "text-brand-party"
                                         )}>
                                           {p.name || 'Festa'}
                                         </span>
@@ -1318,15 +1499,17 @@ export default function DayManagementModal({
                                     {p.time && (
                                       <span className={cn(
                                         "text-[10px] font-mono px-2 py-0.5 rounded-full border",
-                                        isCoord 
-                                          ? "text-cyan-300/90 bg-cyan-500/20 border-cyan-500/30" 
-                                          : isOffice 
-                                            ? "text-blue-300/90 bg-blue-500/20 border-blue-500/30" 
-                                            : isJanitor 
-                                              ? "text-zinc-300/90 bg-zinc-500/20 border-zinc-500/30" 
-                                              : isSlotSpecial(p)
-                                                ? "text-amber-200/90 bg-amber-500/20 border-amber-500/30"
-                                                : "text-brand-party/80 bg-brand-party/20 border-brand-party/30"
+                                        isColonia
+                                          ? "text-teal-200 bg-teal-500/20 border-teal-400/35"
+                                          : isCoord 
+                                            ? "text-cyan-300/90 bg-cyan-500/20 border-cyan-500/30" 
+                                            : isOffice 
+                                              ? "text-blue-300/90 bg-blue-500/20 border-blue-500/30" 
+                                              : isJanitor 
+                                                ? "text-zinc-300/90 bg-zinc-500/20 border-zinc-500/30" 
+                                                : isSlotSpecial(p)
+                                                  ? "text-amber-200/90 bg-amber-500/20 border-amber-500/30"
+                                                  : "text-brand-party/80 bg-brand-party/20 border-brand-party/30"
                                       )}>
                                         {p.time}
                                       </span>
@@ -1348,6 +1531,7 @@ export default function DayManagementModal({
                           const isCoord = isSlotCoord(party);
                           const isOffice = isSlotOffice(party);
                           const isJanitor = isSlotJanitor(party);
+                          const isColonia = isSlotColonia(party);
                           const isSpecial = isSlotSpecial(party);
                           const isPayConfigOpen = expandedPartyPayId === party.id;
                           const payMode: SpecialPayMode = party.customPayMode || 'default_party';
@@ -1387,20 +1571,24 @@ export default function DayManagementModal({
                               key={`${party.id || 'party'}_${idx}`} 
                               className={cn(
                                 "rounded-xl p-2.5 animate-in fade-in border space-y-2",
-                                isSpecial
-                                  ? "bg-amber-950/30 border-amber-400/45"
-                                  : isCoord
-                                    ? "bg-cyan-950/40 border-cyan-500/40"
-                                    : isOffice
-                                      ? "bg-blue-950/40 border-blue-500/40"
-                                      : isJanitor
-                                        ? "bg-zinc-950/40 border-zinc-500/40"
-                                        : "bg-brand-party/25 border-brand-party/30"
+                                isColonia
+                                  ? "bg-gradient-to-r from-teal-950/60 via-cyan-950/40 to-amber-950/25 border-teal-400/50"
+                                  : isSpecial
+                                    ? "bg-amber-950/30 border-amber-400/45"
+                                    : isCoord
+                                      ? "bg-cyan-950/40 border-cyan-500/40"
+                                      : isOffice
+                                        ? "bg-blue-950/40 border-blue-500/40"
+                                        : isJanitor
+                                          ? "bg-zinc-950/40 border-zinc-500/40"
+                                          : "bg-brand-party/25 border-brand-party/30"
                               )}
                             >
                               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                                 <div className="flex items-center gap-1.5 flex-1 min-w-[150px]">
-                                  {isSpecial ? (
+                                  {isColonia ? (
+                                    <Sun size={18} className="text-amber-300 shrink-0" />
+                                  ) : isSpecial ? (
                                     <Sparkles size={18} className="text-amber-300 shrink-0" />
                                   ) : isCoord ? (
                                     <ShieldCheck size={18} className="text-cyan-300 shrink-0" />
@@ -1413,12 +1601,12 @@ export default function DayManagementModal({
                                   )}
                                   <input 
                                     type="text"
-                                    placeholder={isSpecial ? "Ex: Réveillon Virada" : isCoord ? "Coordenação" : isOffice ? "Escritório" : isJanitor ? "Zeladoria" : "Nome da Festa"}
+                                    placeholder={isColonia ? "Colônia CCSP" : isSpecial ? "Ex: Réveillon Virada" : isCoord ? "Coordenação" : isOffice ? "Escritório" : isJanitor ? "Zeladoria" : "Nome da Festa"}
                                     value={party.name}
                                     onChange={(e) => handleUpdateParty(party.id, 'name', e.target.value)}
                                     className={cn(
                                       "w-full bg-brand-bg border border-brand-border rounded-lg px-2.5 py-1.5 text-xs text-white font-bold placeholder-gray-500 focus:outline-none",
-                                      isSpecial ? "focus:border-amber-400 text-amber-100" : isCoord ? "focus:border-cyan-400 text-cyan-100" : isOffice ? "focus:border-blue-400 text-blue-100" : isJanitor ? "focus:border-zinc-400 text-zinc-100" : "focus:border-brand-party text-white"
+                                      isColonia ? "focus:border-teal-400 text-teal-100" : isSpecial ? "focus:border-amber-400 text-amber-100" : isCoord ? "focus:border-cyan-400 text-cyan-100" : isOffice ? "focus:border-blue-400 text-blue-100" : isJanitor ? "focus:border-zinc-400 text-zinc-100" : "focus:border-brand-party text-white"
                                     )}
                                   />
                                 </div>
@@ -1426,15 +1614,15 @@ export default function DayManagementModal({
                                 <div className="flex items-center justify-between sm:justify-start gap-1.5 flex-wrap">
                                   <div className={cn(
                                     "flex items-center gap-1 bg-brand-bg border border-brand-border rounded-lg px-2 py-1 text-xs text-white font-semibold",
-                                    isSpecial ? "focus-within:border-amber-400" : isCoord ? "focus-within:border-cyan-400" : isOffice ? "focus-within:border-blue-400" : isJanitor ? "focus-within:border-zinc-400" : "focus-within:border-brand-party"
+                                    isColonia ? "focus-within:border-teal-400" : isSpecial ? "focus-within:border-amber-400" : isCoord ? "focus-within:border-cyan-400" : isOffice ? "focus-within:border-blue-400" : isJanitor ? "focus-within:border-zinc-400" : "focus-within:border-brand-party"
                                   )}>
                                     <span className={cn(
                                       "text-[10px] font-bold uppercase shrink-0 mr-0.5",
-                                      isSpecial ? "text-amber-300" : isCoord ? "text-cyan-300" : isOffice ? "text-blue-400" : isJanitor ? "text-zinc-400" : "text-brand-party"
+                                      isColonia ? "text-teal-300" : isSpecial ? "text-amber-300" : isCoord ? "text-cyan-300" : isOffice ? "text-blue-400" : isJanitor ? "text-zinc-400" : "text-brand-party"
                                     )}>Horário:</span>
                                     <input 
                                       type="text"
-                                      placeholder="20:00"
+                                      placeholder="09"
                                       value={start}
                                       onChange={(e) => handleTimeUpdate(e.target.value, end)}
                                       className="w-12 bg-transparent text-center font-bold text-white focus:outline-none placeholder-gray-600 text-xs"
@@ -1442,7 +1630,7 @@ export default function DayManagementModal({
                                     <span className="text-gray-400 font-bold text-[10px] select-none">h até</span>
                                     <input 
                                       type="text"
-                                      placeholder="04:00"
+                                      placeholder="17"
                                       value={end}
                                       onChange={(e) => handleTimeUpdate(start, e.target.value)}
                                       className="w-12 bg-transparent text-center font-bold text-white focus:outline-none placeholder-gray-600 text-xs"
@@ -1457,14 +1645,16 @@ export default function DayManagementModal({
                                       className={cn(
                                         "px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-colors",
                                         hasCustomSlotPay || isPayConfigOpen
-                                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                                          ? isColonia
+                                            ? "bg-teal-500/20 text-teal-200 border-teal-400/50"
+                                            : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                                           : "bg-brand-bg text-gray-300 border-brand-border hover:border-emerald-500/40 hover:text-emerald-300"
                                       )}
                                       title="Ajustar valor padrão e vencimento deste turno"
                                     >
                                       <DollarSign size={12} className="shrink-0" />
                                       <span className="tabular-nums">{payBadgeLabel}</span>
-                                      {(party.customPaymentDueDate || isReveillonViradaWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name })) && (
+                                      {(party.customPaymentDueDate || isReveillonViradaWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name }) || isColoniaCcspWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name })) && (
                                         <span className="text-[9px] text-cyan-300 font-mono">
                                           · {party.customPaymentDueDate
                                             ? format(parseISO(`${party.customPaymentDueDate}T12:00:00`), 'dd/MM')
@@ -1561,9 +1751,9 @@ export default function DayManagementModal({
                                             </button>
                                           )}
                                         </div>
-                                        {!party.customPaymentDueDate && isReveillonViradaWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name }) && (
+                                        {!party.customPaymentDueDate && (isReveillonViradaWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name }) || isColoniaCcspWorkDay({ date: selectedDayStr, partyId: party.id, partyName: party.name })) && (
                                           <span className="block text-[9px] text-cyan-300/80 mt-0.5 font-medium">
-                                            Padrão automático: {format(addMonths(startOfMonth(parseISO(`${selectedDayStr}T12:00:00`)), 1), '15/MM/yyyy')} (fechamento dez.)
+                                            Padrão automático: {format(addMonths(startOfMonth(parseISO(`${selectedDayStr}T12:00:00`)), 1), '15/MM/yyyy')} ({isColonia ? 'lote mensal CCSP' : 'fechamento dez.'})
                                           </span>
                                         )}
                                       </div>
@@ -1662,6 +1852,7 @@ export default function DayManagementModal({
                     });
 
                     const isAnyCoordination = partyWorkDays.some(d => (d.partyName || '').toLowerCase().includes('coordena'));
+                    const isAnyColonia = partyWorkDays.some(d => isColoniaCcspWorkDay(d));
                     const isAnyParty = partyWorkDays.length > 0;
 
                     // Check for time overlap between active assignments for this employee
@@ -1690,11 +1881,13 @@ export default function DayManagementModal({
                           "px-3 py-2.5 rounded-xl transition-all border group",
                           dayWorkDays.length > 1
                             ? "bg-purple-950/20 border-purple-500/40 hover:border-purple-500/60 shadow-sm"
-                            : isAnyCoordination
-                              ? "bg-cyan-950/20 border-cyan-500/30 hover:border-cyan-500/50"
-                              : isAnyParty
-                                ? "bg-brand-party/20 border-brand-party/30 hover:border-brand-party/50"
-                                : "bg-brand-primary/5 border-brand-primary/20 hover:border-brand-primary/40"
+                            : isAnyColonia
+                              ? "bg-teal-950/30 border-teal-400/45 hover:border-teal-400/70"
+                              : isAnyCoordination
+                                ? "bg-cyan-950/20 border-cyan-500/30 hover:border-cyan-500/50"
+                                : isAnyParty
+                                  ? "bg-brand-party/20 border-brand-party/30 hover:border-brand-party/50"
+                                  : "bg-brand-primary/5 border-brand-primary/20 hover:border-brand-primary/40"
                         )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1703,11 +1896,13 @@ export default function DayManagementModal({
                               "w-8 h-8 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-xs font-bold border shadow-sm",
                               dayWorkDays.length > 1
                                 ? "bg-purple-500/20 text-purple-300 border-purple-500/50"
-                                : isAnyCoordination
-                                  ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
-                                  : isAnyParty
-                                    ? "bg-brand-party/20 text-brand-party border-brand-party/40"
-                                    : "bg-brand-primary/20 text-brand-primary border-brand-primary/30"
+                                : isAnyColonia
+                                  ? "bg-teal-500/20 text-teal-200 border-teal-400/50"
+                                  : isAnyCoordination
+                                    ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
+                                    : isAnyParty
+                                      ? "bg-brand-party/20 text-brand-party border-brand-party/40"
+                                      : "bg-brand-primary/20 text-brand-primary border-brand-primary/30"
                             )}>
                               {emp.photoUrl ? (
                                 <img src={emp.photoUrl} alt={emp.name} className="w-full h-full object-cover" />
@@ -1765,6 +1960,7 @@ export default function DayManagementModal({
                                   const isCoord = isSlotCoord(party);
                                   const isOffice = isSlotOffice(party);
                                   const isJanitor = isSlotJanitor(party);
+                                  const isColonia = isSlotColonia(party);
                                   const isSpecial = isSlotSpecial(party);
 
                                   return (
@@ -1778,29 +1974,35 @@ export default function DayManagementModal({
                                       className={cn(
                                         "text-[9px] font-black px-2.5 py-1 rounded-lg transition-all uppercase tracking-wider flex items-center gap-1 max-w-[200px] truncate border",
                                         isAssignedToThisParty 
-                                          ? isSpecial
-                                            ? "bg-amber-400 text-slate-950 font-bold border-amber-300 shadow-md ring-1 ring-amber-300"
-                                            : isOffice
-                                              ? "bg-blue-500 text-white font-bold border-blue-400 shadow-md ring-1 ring-blue-300"
-                                              : isJanitor
-                                                ? "bg-zinc-500 text-white font-bold border-zinc-400 shadow-md ring-1 ring-zinc-300"
-                                                : isCoord
-                                                  ? "bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-md ring-1 ring-cyan-300"
-                                                  : "bg-brand-party text-white border-brand-party shadow-md ring-1 ring-brand-party" 
-                                          : isSpecial
-                                            ? "bg-amber-950/40 border-amber-500/50 text-amber-300 hover:border-amber-400 hover:bg-amber-900/60"
-                                            : isOffice
-                                              ? "bg-blue-950/40 border-blue-500/50 text-blue-300 hover:border-blue-400 hover:bg-blue-900/60"
-                                              : isJanitor
-                                                ? "bg-zinc-950/40 border-zinc-500/50 text-zinc-300 hover:border-zinc-400 hover:bg-zinc-900/60"
-                                                : isCoord
-                                                  ? "bg-cyan-950/40 border-cyan-500/50 text-cyan-300 hover:border-cyan-400 hover:bg-cyan-900/60"
-                                                  : "bg-brand-bg border-brand-border text-gray-400 hover:border-brand-party/50 hover:text-brand-party"
+                                          ? isColonia
+                                            ? "bg-gradient-to-r from-teal-400 to-cyan-300 text-slate-950 font-bold border-teal-300 shadow-md ring-1 ring-amber-300/70"
+                                            : isSpecial
+                                              ? "bg-amber-400 text-slate-950 font-bold border-amber-300 shadow-md ring-1 ring-amber-300"
+                                              : isOffice
+                                                ? "bg-blue-500 text-white font-bold border-blue-400 shadow-md ring-1 ring-blue-300"
+                                                : isJanitor
+                                                  ? "bg-zinc-500 text-white font-bold border-zinc-400 shadow-md ring-1 ring-zinc-300"
+                                                  : isCoord
+                                                    ? "bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-md ring-1 ring-cyan-300"
+                                                    : "bg-brand-party text-white border-brand-party shadow-md ring-1 ring-brand-party" 
+                                          : isColonia
+                                            ? "bg-teal-950/40 border-teal-400/50 text-teal-200 hover:border-teal-300 hover:bg-teal-900/60"
+                                            : isSpecial
+                                              ? "bg-amber-950/40 border-amber-500/50 text-amber-300 hover:border-amber-400 hover:bg-amber-900/60"
+                                              : isOffice
+                                                ? "bg-blue-950/40 border-blue-500/50 text-blue-300 hover:border-blue-400 hover:bg-blue-900/60"
+                                                : isJanitor
+                                                  ? "bg-zinc-950/40 border-zinc-500/50 text-zinc-300 hover:border-zinc-400 hover:bg-zinc-900/60"
+                                                  : isCoord
+                                                    ? "bg-cyan-950/40 border-cyan-500/50 text-cyan-300 hover:border-cyan-400 hover:bg-cyan-900/60"
+                                                    : "bg-brand-bg border-brand-border text-gray-400 hover:border-brand-party/50 hover:text-brand-party"
                                       )}
                                       title={isAssignedToThisParty ? `Clique para remover de ${party.name}` : `Escalar para ${party.name}${party.time ? ` (${party.time})` : ''}`}
                                     >
                                       {isAssignedToThisParty ? (
                                         <Check size={11} strokeWidth={3} className="shrink-0" />
+                                      ) : isColonia ? (
+                                        <Sun size={11} className="shrink-0 text-amber-300" />
                                       ) : isSpecial ? (
                                         <Sparkles size={11} className="shrink-0 text-amber-300" />
                                       ) : isOffice ? (
@@ -2054,6 +2256,7 @@ export default function DayManagementModal({
                                   const isCoord = isSlotCoord(party);
                                   const isOffice = isSlotOffice(party);
                                   const isJanitor = isSlotJanitor(party);
+                                  const isColonia = isSlotColonia(party);
                                   const isSpecial = isSlotSpecial(party);
 
                                   if (isChosen) {
@@ -2063,19 +2266,21 @@ export default function DayManagementModal({
                                         onClick={() => handleAssignClick(emp, 'party', party)}
                                         className={cn(
                                           "text-[10px] font-black px-2 py-1 rounded-lg transition-all flex items-center gap-1 uppercase max-w-[140px] truncate border shadow-xs active:scale-95",
-                                          isSpecial
-                                            ? "bg-amber-500/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border-amber-400/50"
-                                            : isOffice
-                                              ? "bg-blue-500/20 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/40"
-                                              : isJanitor
-                                                ? "bg-zinc-500/20 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/40"
-                                                : isCoord
-                                                  ? "bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/40"
-                                                  : "bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white border-brand-party/30"
+                                          isColonia
+                                            ? "bg-teal-500/20 hover:bg-teal-400 text-teal-200 hover:text-slate-950 border-teal-400/55"
+                                            : isSpecial
+                                              ? "bg-amber-500/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border-amber-400/50"
+                                              : isOffice
+                                                ? "bg-blue-500/20 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/40"
+                                                : isJanitor
+                                                  ? "bg-zinc-500/20 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/40"
+                                                  : isCoord
+                                                    ? "bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/40"
+                                                    : "bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white border-brand-party/30"
                                         )}
                                         title={`Escalar para ${party.name} (Optado pelo recreador)`}
                                       >
-                                        {isSpecial ? <Sparkles size={12} className="shrink-0" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0" /> : <UserPlus size={12} className="shrink-0" />}
+                                        {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0" /> : <UserPlus size={12} className="shrink-0" />}
                                         <span className="truncate">{party.name}</span>
                                       </button>
                                     );
@@ -2087,19 +2292,21 @@ export default function DayManagementModal({
                                       onClick={() => handleAssignClick(emp, 'party', party)}
                                       className={cn(
                                         "text-[10px] font-bold bg-slate-800/60 px-2 py-1 rounded-lg border border-dashed border-slate-600 transition-all flex items-center gap-1 uppercase max-w-[140px] truncate active:scale-95",
-                                        isSpecial
-                                          ? "hover:bg-amber-500/15 text-slate-400 hover:text-amber-300 hover:border-amber-400/50"
-                                          : isOffice
-                                            ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
-                                            : isJanitor
-                                              ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
-                                              : isCoord
-                                                ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
-                                                : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
+                                        isColonia
+                                          ? "hover:bg-teal-500/15 text-slate-400 hover:text-teal-300 hover:border-teal-400/50"
+                                          : isSpecial
+                                            ? "hover:bg-amber-500/15 text-slate-400 hover:text-amber-300 hover:border-amber-400/50"
+                                            : isOffice
+                                              ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
+                                              : isJanitor
+                                                ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
+                                                : isCoord
+                                                  ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
+                                                  : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
                                       )}
                                       title={`Escalar para ${party.name} (Escala manual pela gestão - não optado originalmente)`}
                                     >
-                                      {isSpecial ? <Sparkles size={12} className="shrink-0 opacity-70" /> : isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
+                                      {isColonia ? <Sun size={12} className="shrink-0 text-amber-300 opacity-80" /> : isSpecial ? <Sparkles size={12} className="shrink-0 opacity-70" /> : isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
                                       <span className="truncate">+ {party.name}</span>
                                     </button>
                                   );
@@ -2178,6 +2385,7 @@ export default function DayManagementModal({
                               const isCoord = isSlotCoord(party);
                               const isOffice = isSlotOffice(party);
                               const isJanitor = isSlotJanitor(party);
+                              const isColonia = isSlotColonia(party);
                               const isSpecial = isSlotSpecial(party);
                               
                               return (
@@ -2186,19 +2394,21 @@ export default function DayManagementModal({
                                   onClick={() => handleAssignClick(emp, 'party', party)}
                                   className={cn(
                                     "text-[10px] font-black bg-brand-bg border rounded-lg px-2 py-1 transition-all flex items-center gap-1 uppercase max-w-[140px] truncate",
-                                    isSpecial
-                                      ? "border-amber-400/50 text-amber-300 hover:bg-amber-500/20 hover:border-amber-300 hover:text-amber-200"
-                                      : isOffice
-                                        ? "border-blue-500/40 text-blue-300 hover:bg-blue-500/20 hover:border-blue-400 hover:text-blue-200"
-                                        : isJanitor
-                                          ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
-                                          : isCoord
-                                            ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
-                                            : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
+                                    isColonia
+                                      ? "border-teal-400/50 text-teal-200 hover:bg-teal-500/20 hover:border-teal-300 hover:text-teal-100"
+                                      : isSpecial
+                                        ? "border-amber-400/50 text-amber-300 hover:bg-amber-500/20 hover:border-amber-300 hover:text-amber-200"
+                                        : isOffice
+                                          ? "border-blue-500/40 text-blue-300 hover:bg-blue-500/20 hover:border-blue-400 hover:text-blue-200"
+                                          : isJanitor
+                                            ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
+                                            : isCoord
+                                              ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
+                                              : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
                                   )}
                                   title={`Escalar para ${party.name}`}
                                 >
-                                  {isSpecial ? <Sparkles size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0 text-blue-300" /> : isJanitor ? <Wrench size={12} className="shrink-0 text-zinc-300" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} />}
+                                  {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0 text-blue-300" /> : isJanitor ? <Wrench size={12} className="shrink-0 text-zinc-300" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} />}
                                   <span className="truncate">{party.name}</span>
                                 </button>
                               );

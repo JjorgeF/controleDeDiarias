@@ -18,7 +18,8 @@ import {
   TrendingUp,
   Building2,
   PartyPopper,
-  DollarSign
+  DollarSign,
+  Sun
 } from 'lucide-react';
 import { Employee, WorkDay, DayConfig } from '../types';
 import {
@@ -28,7 +29,9 @@ import {
   getPartyPaymentDueDateForWorkDay,
   getWorkDayPayAmount,
   isCcspWorkDayPaid,
-  isPartyWorkDayPaid
+  isPartyWorkDayPaid,
+  isColoniaCcspSlot,
+  isColoniaCcspWorkDay
 } from '../lib/utils';
 
 interface EmployeeMonthOverviewProps {
@@ -145,6 +148,19 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
       const config = getDayConfig(dateStr);
       const hasCommon = monthAvailStrings.some(s => s === dateStr || s === `${dateStr}_common`);
       const hasParty = monthAvailStrings.some(s => s.startsWith(`${dateStr}_party`));
+      const coloniaSlot = config.parties?.find(isColoniaCcspSlot);
+      const hasColonia = Boolean(
+        hasParty &&
+        coloniaSlot &&
+        (monthAvailStrings.includes(`${dateStr}_party`) || monthAvailStrings.includes(`${dateStr}_party_${coloniaSlot.id}`))
+      );
+      const hasRegularPartyAvail = Boolean(
+        hasParty && (
+          !coloniaSlot ||
+          monthAvailStrings.includes(`${dateStr}_party`) ||
+          (config.parties || []).some(p => !isColoniaCcspSlot(p) && monthAvailStrings.includes(`${dateStr}_party_${p.id}`))
+        )
+      );
 
       // Contagem da equipe escalada nesta data (não cancelados)
       const teamScheduled = employees.filter(emp =>
@@ -168,6 +184,8 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
         dateObj,
         hasCommon,
         hasParty,
+        hasColonia,
+        hasRegularPartyAvail,
         teamCount,
         isMyScheduled,
         myAssignments,
@@ -230,11 +248,14 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                 const rawDateStr = format(item.dateObj, "EEEE, dd 'de' MMMM", { locale: ptBR });
                 const formattedDateClean = rawDateStr.replace(/-feira/gi, '').replace(/\s+feira/gi, '');
 
-                const typeLabel = item.hasCommon && item.hasParty
+                const nonColoniaParty = item.config.parties?.find(p => !isColoniaCcspSlot(p));
+                const typeLabel = item.hasCommon && item.hasRegularPartyAvail
                   ? 'CCSP + Festa'
-                  : item.hasParty
-                    ? (item.config.parties?.[0]?.name ? `Festa (${item.config.parties[0].name})` : 'Festa / Evento')
-                    : 'Diária CCSP (Sede)';
+                  : item.hasRegularPartyAvail
+                    ? (nonColoniaParty?.name ? `Festa (${nonColoniaParty.name})` : 'Festa / Evento')
+                    : item.hasCommon
+                      ? 'Diária CCSP (Sede)'
+                      : null;
 
                 return (
                   <div 
@@ -243,11 +264,13 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                       "p-3 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5",
                       item.isMyScheduled 
                         ? "bg-emerald-950/20 border-emerald-500/40 shadow-xs" 
-                        : item.isPast
-                          ? "bg-brand-bg/40 border-brand-border/40 opacity-70"
-                          : item.teamCount > 0
-                            ? "bg-brand-bg/70 border-brand-border hover:border-amber-500/40"
-                            : "bg-brand-bg/50 border-brand-border/70"
+                        : item.hasColonia
+                          ? "bg-gradient-to-r from-teal-500/[0.09] to-amber-500/[0.06] border-teal-400/35"
+                          : item.isPast
+                            ? "bg-brand-bg/40 border-brand-border/40 opacity-70"
+                            : item.teamCount > 0
+                              ? "bg-brand-bg/70 border-brand-border hover:border-amber-500/40"
+                              : "bg-brand-bg/50 border-brand-border/70"
                     )}
                   >
                     {/* Data e Tipo */}
@@ -256,7 +279,9 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                         "w-9 h-9 rounded-lg flex flex-col items-center justify-center font-black shrink-0 text-xs shadow-inner",
                         item.isMyScheduled 
                           ? "bg-emerald-500 text-slate-950" 
-                          : "bg-brand-bg border border-brand-border text-brand-text"
+                          : item.hasColonia
+                            ? "bg-gradient-to-br from-teal-400 to-amber-300 text-slate-950"
+                            : "bg-brand-bg border border-brand-border text-brand-text"
                       )}>
                         <span className="leading-none">{format(item.dateObj, 'dd')}</span>
                         <span className="text-[7px] uppercase tracking-wider leading-none mt-0.5 font-bold">
@@ -269,14 +294,22 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                           {formattedDateClean}
                         </p>
                         <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          <span className={cn(
-                            "text-[9px] font-bold px-1.5 py-0.2 rounded border",
-                            item.hasParty 
-                              ? "bg-pink-500/10 text-pink-300 border-pink-500/20" 
-                              : "bg-brand-primary/10 text-brand-primary border-brand-primary/20"
-                          )}>
-                            {typeLabel}
-                          </span>
+                          {item.hasColonia && (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.2 rounded border bg-teal-500/15 text-teal-200 border-teal-400/40">
+                              <Sun size={10} className="text-amber-300 shrink-0" />
+                              <span>Colônia CCSP</span>
+                            </span>
+                          )}
+                          {typeLabel && (
+                            <span className={cn(
+                              "text-[9px] font-bold px-1.5 py-0.2 rounded border",
+                              item.hasRegularPartyAvail 
+                                ? "bg-pink-500/10 text-pink-300 border-pink-500/20" 
+                                : "bg-brand-primary/10 text-brand-primary border-brand-primary/20"
+                            )}>
+                              {typeLabel}
+                            </span>
+                          )}
 
                           {!item.isPast && !item.isMyScheduled && (
                             <span className="text-[10px] text-brand-muted flex items-center gap-1 font-medium">
@@ -438,10 +471,15 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                     const rawDateStr = format(dateObj, "EEEE, dd 'de' MMMM", { locale: ptBR });
                     const formattedDateClean = rawDateStr.replace(/-feira/gi, '').replace(/\s+feira/gi, '');
 
-                    const isCoordination = isParty && (partyName || '').toLowerCase().includes('coordena');
-                    const isOfficeMode = isParty && ((partyName || '').toLowerCase().includes('escritório') || (partyName || '').toLowerCase().includes('escritorio'));
-                    const isJanitorMode = isParty && (partyName || '').toLowerCase().includes('zelador');
-                    const isSpecialShift = isParty && (
+                    const isColoniaMode = isParty && isColoniaCcspWorkDay({
+                      date: d.date,
+                      partyId: d.partyId,
+                      partyName: partyName || d.partyName
+                    });
+                    const isCoordination = !isColoniaMode && isParty && (partyName || '').toLowerCase().includes('coordena');
+                    const isOfficeMode = !isColoniaMode && isParty && ((partyName || '').toLowerCase().includes('escritório') || (partyName || '').toLowerCase().includes('escritorio'));
+                    const isJanitorMode = !isColoniaMode && isParty && (partyName || '').toLowerCase().includes('zelador');
+                    const isSpecialShift = !isColoniaMode && isParty && (
                       (partyName || '').toLowerCase().includes('réveillon') ||
                       (partyName || '').toLowerCase().includes('reveillon') ||
                       (partyName || '').toLowerCase().includes('virada') ||
@@ -455,41 +493,45 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                         onClick={() => onCancelDate(dateObj)}
                         className={cn(
                           "flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-xl border transition-all cursor-pointer select-none hover:scale-[1.01] duration-150 group gap-3",
-                          isOfficeMode
-                            ? "bg-blue-500/5 border-blue-500/20 hover:border-blue-500/45 hover:bg-blue-500/10"
-                            : isJanitorMode
-                              ? "bg-zinc-500/5 border-zinc-500/20 hover:border-zinc-500/45 hover:bg-zinc-500/10"
-                              : d.isReducedHours
-                                ? "bg-amber-500/10 border-amber-500/30 hover:border-amber-500/50 hover:bg-amber-500/15"
-                                : d.isOvernight
-                                  ? "bg-indigo-500/10 border-indigo-500/30 hover:border-indigo-500/50 hover:bg-indigo-500/15"
-                                  : isSpecialShift
-                                    ? "bg-amber-500/10 border-amber-400/35 hover:border-amber-400/60 hover:bg-amber-500/15"
-                                    : isCoordination
-                                      ? "bg-cyan-500/5 border-cyan-500/20 hover:border-cyan-500/45 hover:bg-cyan-500/10"
-                                      : isParty 
-                                        ? "bg-brand-party/5 border-brand-party/20 hover:border-brand-party/45 hover:bg-brand-party/10" 
-                                        : "bg-brand-primary/5 border-brand-primary/20 hover:border-brand-primary/45 hover:bg-brand-primary/10"
+                          isColoniaMode
+                            ? "bg-gradient-to-r from-teal-500/12 via-cyan-500/8 to-amber-500/12 border-teal-400/40 hover:border-teal-300/70"
+                            : isOfficeMode
+                              ? "bg-blue-500/5 border-blue-500/20 hover:border-blue-500/45 hover:bg-blue-500/10"
+                              : isJanitorMode
+                                ? "bg-zinc-500/5 border-zinc-500/20 hover:border-zinc-500/45 hover:bg-zinc-500/10"
+                                : d.isReducedHours
+                                  ? "bg-amber-500/10 border-amber-500/30 hover:border-amber-500/50 hover:bg-amber-500/15"
+                                  : d.isOvernight
+                                    ? "bg-indigo-500/10 border-indigo-500/30 hover:border-indigo-500/50 hover:bg-indigo-500/15"
+                                    : isSpecialShift
+                                      ? "bg-amber-500/10 border-amber-400/35 hover:border-amber-400/60 hover:bg-amber-500/15"
+                                      : isCoordination
+                                        ? "bg-cyan-500/5 border-cyan-500/20 hover:border-cyan-500/45 hover:bg-cyan-500/10"
+                                        : isParty 
+                                          ? "bg-brand-party/5 border-brand-party/20 hover:border-brand-party/45 hover:bg-brand-party/10" 
+                                          : "bg-brand-primary/5 border-brand-primary/20 hover:border-brand-primary/45 hover:bg-brand-primary/10"
                         )}
                       >
                         <div className="flex items-center gap-3 animate-in fade-in duration-200 min-w-0">
                           <div className={cn(
                             "w-11 h-11 rounded-xl flex flex-col items-center justify-center font-black shrink-0 shadow-md transition-all",
-                            isOfficeMode
-                              ? "bg-blue-500 text-white group-hover:bg-blue-400"
-                              : isJanitorMode
-                                ? "bg-zinc-500 text-white group-hover:bg-zinc-400"
-                                : d.isReducedHours
-                                  ? "bg-amber-500 text-slate-950 group-hover:bg-amber-400"
-                                  : d.isOvernight
-                                    ? "bg-indigo-500 text-white group-hover:bg-indigo-400"
-                                    : isSpecialShift
-                                      ? "bg-amber-400 text-slate-950 group-hover:bg-amber-300"
-                                      : isCoordination
-                                        ? "bg-cyan-500 text-slate-950 group-hover:bg-cyan-400"
-                                        : isParty 
-                                          ? "bg-brand-party text-white group-hover:bg-brand-party" 
-                                          : "bg-brand-primary text-slate-900 group-hover:bg-brand-primary-hover"
+                            isColoniaMode
+                              ? "bg-gradient-to-br from-teal-400 to-amber-300 text-slate-950 group-hover:from-teal-300 group-hover:to-amber-200"
+                              : isOfficeMode
+                                ? "bg-blue-500 text-white group-hover:bg-blue-400"
+                                : isJanitorMode
+                                  ? "bg-zinc-500 text-white group-hover:bg-zinc-400"
+                                  : d.isReducedHours
+                                    ? "bg-amber-500 text-slate-950 group-hover:bg-amber-400"
+                                    : d.isOvernight
+                                      ? "bg-indigo-500 text-white group-hover:bg-indigo-400"
+                                      : isSpecialShift
+                                        ? "bg-amber-400 text-slate-950 group-hover:bg-amber-300"
+                                        : isCoordination
+                                          ? "bg-cyan-500 text-slate-950 group-hover:bg-cyan-400"
+                                          : isParty 
+                                            ? "bg-brand-party text-white group-hover:bg-brand-party" 
+                                            : "bg-brand-primary text-slate-900 group-hover:bg-brand-primary-hover"
                           )}>
                             <span className="text-sm leading-none">{format(dateObj, 'dd')}</span>
                             <span className="text-[8px] uppercase tracking-wider leading-none mt-0.5 font-bold">
@@ -503,7 +545,11 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                             </p>
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {isOfficeMode ? (
+                              {isColoniaMode ? (
+                                <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-gradient-to-r from-teal-500/25 to-amber-500/20 text-teal-200 px-2 py-0.5 rounded border border-teal-400/45 shadow-xs">
+                                  <Sun size={10} className="shrink-0 text-amber-300" /> {partyName || 'Colônia CCSP'}
+                                </span>
+                              ) : isOfficeMode ? (
                                 <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-500/20">
                                   <Briefcase size={10} className="shrink-0 text-blue-400" /> Escritório {d.customHoursText ? `(${d.customHoursText.replace(' (Escritório)', '')})` : ''}
                                 </span>
@@ -584,15 +630,17 @@ export const EmployeeMonthOverview: React.FC<EmployeeMonthOverviewProps> = ({
                             <span className="block text-[8px] text-brand-muted font-bold uppercase tracking-wider">Turno / Horário</span>
                             <span className={cn(
                               "inline-block font-black text-[11px] md:text-xs px-2.5 py-1 rounded-lg shadow-sm border",
-                              d.isReducedHours
-                                ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
-                                : d.isOvernight
-                                  ? "bg-indigo-500/20 border-indigo-500/40 text-indigo-300"
-                                  : isSpecialShift
-                                    ? "bg-amber-500/15 border-amber-400/40 text-amber-200"
-                                    : isParty
-                                      ? "bg-brand-party/10 dark:bg-brand-party/20 border-brand-party/30 text-brand-party dark:text-brand-party"
-                                      : "bg-brand-primary/10 border-brand-primary/20 text-amber-700 dark:text-brand-primary"
+                              isColoniaMode
+                                ? "bg-teal-500/20 border-teal-400/50 text-teal-200"
+                                : d.isReducedHours
+                                  ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
+                                  : d.isOvernight
+                                    ? "bg-indigo-500/20 border-indigo-500/40 text-indigo-300"
+                                    : isSpecialShift
+                                      ? "bg-amber-500/15 border-amber-400/40 text-amber-200"
+                                      : isParty
+                                        ? "bg-brand-party/10 dark:bg-brand-party/20 border-brand-party/30 text-brand-party dark:text-brand-party"
+                                        : "bg-brand-primary/10 border-brand-primary/20 text-amber-700 dark:text-brand-primary"
                             )}>
                               {d.isReducedHours 
                                 ? `Reduzido: ${d.customHoursText || 'Acordado'}` 

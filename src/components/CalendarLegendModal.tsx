@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, HelpCircle, Zap, Lock, Sparkles } from 'lucide-react';
+import { X, HelpCircle, Zap, Lock, Sparkles, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface CalendarLegendModalProps {
@@ -91,6 +91,22 @@ export const CalendarLegendModal: React.FC<CalendarLegendModalProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* Colônia CCSP */}
+              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-gradient-to-r from-teal-500/10 to-amber-500/10 border border-teal-400/35">
+                <div className="w-20 sm:w-24 shrink-0 flex items-center justify-center">
+                  <span className="bg-gradient-to-r from-teal-400 to-amber-300 text-slate-950 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shadow-xs flex items-center gap-1 text-center whitespace-nowrap">
+                    <Sun size={10} className="shrink-0" />
+                    <span>Colônia</span>
+                  </span>
+                </div>
+                <div className="text-xs min-w-0">
+                  <p className="font-bold text-teal-200">Colônia CCSP (Férias de Verão)</p>
+                  <p className="text-[11px] text-brand-muted mt-0.5 leading-relaxed">
+                    Turno especial de férias (09h às 17h), remunerado pela diária padrão CCSP e pago no dia 15 do mês seguinte.
+                  </p>
+                </div>
+              </div>
             </div>
 
             {/* Seção 2: Suas Disponibilidades Enviadas */}
@@ -127,6 +143,22 @@ export const CalendarLegendModal: React.FC<CalendarLegendModalProps> = ({
                   <p className="font-bold text-brand-text">Disponibilidade para Festa</p>
                   <p className="text-[11px] text-brand-muted mt-0.5 leading-relaxed">
                     A fração mostra para quantas festas você deu disponibilidade em relação ao total de festas cadastradas no dia (ex: 1 de 2 festas).
+                  </p>
+                </div>
+              </div>
+
+              {/* Disp Colônia */}
+              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-teal-500/10 border border-teal-400/30">
+                <div className="w-20 sm:w-24 shrink-0 flex items-center justify-center">
+                  <span className="bg-teal-500 text-slate-950 px-2 py-0.5 rounded text-[9px] font-black tracking-tight uppercase flex items-center gap-1 shadow-xs text-center whitespace-nowrap">
+                    <Sun size={10} className="shrink-0" />
+                    <span className="font-mono">1/1</span>
+                  </span>
+                </div>
+                <div className="text-xs min-w-0">
+                  <p className="font-bold text-teal-200">Disponibilidade para Colônia CCSP</p>
+                  <p className="text-[11px] text-brand-muted mt-0.5 leading-relaxed">
+                    Você sinalizou disponibilidade para o turno da Colônia de Férias neste dia.
                   </p>
                 </div>
               </div>

@@ -55,17 +55,19 @@ import {
   Wrench,
   Moon,
   HelpCircle,
-  DollarSign
+  DollarSign,
+  Sun
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Employee, WorkDay, DayType, CancellationLog, DayConfig, PartyConfig, IndividualMonthOpening } from '../types';
-import { cn, formatCurrency, getWorkDayUniqueKey, isReveillonViradaWorkDay } from '../lib/utils';
+import { cn, formatCurrency, getWorkDayUniqueKey, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay } from '../lib/utils';
 import DayManagementModal from './DayManagementModal';
 import DayWorkModeEditor from './DayWorkModeEditor';
 import ShiftSelector from './ShiftSelector';
 import { EmployeeMonthOverview } from './EmployeeMonthOverview';
 import { CalendarLegendModal } from './CalendarLegendModal';
 import IndividualOpeningModal from './IndividualOpeningModal';
+import { AnimatedKiteIcon, JanuarySkyOverlay } from './JanuaryVacationSky';
 
 interface CalendarViewProps {
   employees: Employee[];
@@ -80,6 +82,7 @@ interface CalendarViewProps {
   onUpdateAvailabilities?: (employeeId: string, availabilities: string[]) => void;
   dayConfigs?: Record<string, DayConfig>;
   onUpdateDayConfig?: (dateStr: string, config: DayConfig) => void;
+  onUpdateMultipleDayConfigs?: (updates: Record<string, DayConfig>) => Promise<void> | void;
   onCancelWorkDay?: (employeeId: string, dateStr: string, type: 'common' | 'party', employeeName: string, partyId?: string, partyName?: string) => Promise<void>;
   cancellations?: CancellationLog[];
   onDismissCancellation?: (cancellationId: string) => void;
@@ -105,7 +108,7 @@ interface Particle {
   scale: number[];
 }
 
-function EdgeParticleBurst({ isParty }: { isParty?: boolean; key?: React.Key }) {
+function EdgeParticleBurst({ isParty, isColonia }: { isParty?: boolean; isColonia?: boolean; key?: React.Key }) {
   const particles = React.useMemo(() => {
     const list: Particle[] = [];
     // Subtle micro dust particles (40 fine dots distributed along 4 rectangular sides)
@@ -130,7 +133,16 @@ function EdgeParticleBurst({ isParty }: { isParty?: boolean; key?: React.Key }) 
       '#FFFFFF', // Diamond White
     ];
 
-    const colors = isParty ? partyPalette : goldPalette;
+    const coloniaPalette = [
+      '#2DD4BF', // Turquoise
+      '#38BDF8', // Sunlit Cyan
+      '#FBBF24', // Warm Sun
+      '#F59E0B', // Deep Sun
+      '#FB7185', // Coral Highlight
+      '#FFFFFF', // Seafoam Sparkle
+    ];
+
+    const colors = isColonia ? coloniaPalette : isParty ? partyPalette : goldPalette;
 
     for (let i = 0; i < count; i++) {
       const edge = i % 4; // 0: Top, 1: Right, 2: Bottom, 3: Left
@@ -179,7 +191,7 @@ function EdgeParticleBurst({ isParty }: { isParty?: boolean; key?: React.Key }) 
       });
     }
     return list;
-  }, [isParty]);
+  }, [isParty, isColonia]);
 
   return (
     <div className="absolute inset-0 pointer-events-none overflow-visible z-50">
@@ -190,9 +202,11 @@ function EdgeParticleBurst({ isParty }: { isParty?: boolean; key?: React.Key }) 
         transition={{ duration: 0.5, ease: "easeOut" }}
         className={cn(
           "absolute inset-0 rounded-lg border pointer-events-none",
-          isParty 
-            ? "border-brand-party/80 shadow-[0_0_12px_rgba(172,103,230,0.6)]" 
-            : "border-amber-400/80 shadow-[0_0_12px_rgba(251,191,36,0.6)]"
+          isColonia
+            ? "border-teal-300/90 shadow-[0_0_14px_rgba(45,212,191,0.7)]"
+            : isParty 
+              ? "border-brand-party/80 shadow-[0_0_12px_rgba(172,103,230,0.6)]" 
+              : "border-amber-400/80 shadow-[0_0_12px_rgba(251,191,36,0.6)]"
         )}
       />
 
@@ -402,6 +416,7 @@ export default function CalendarView({
   onUpdateAvailabilities,
   dayConfigs = {},
   onUpdateDayConfig,
+  onUpdateMultipleDayConfigs,
   onCancelWorkDay,
   cancellations = [],
   onDismissCancellation,
@@ -645,8 +660,8 @@ export default function CalendarView({
       
       const commonAvailable = !!config.isCommon && 
         (emp.availabilities?.includes(selectedDayStr) || emp.availabilities?.includes(`${selectedDayStr}_common`));
-      const partyAvailable = !!config.isParty && 
-        emp.availabilities?.includes(`${selectedDayStr}_party`);
+      const partyAvailable = (!!config.isParty || (config.parties && config.parties.length > 0)) && 
+        emp.availabilities?.some(av => av.startsWith(`${selectedDayStr}_party`));
         
       if (commonAvailable || partyAvailable) {
         marked.push(emp);
@@ -1988,11 +2003,106 @@ export default function CalendarView({
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Main Calendar Section */}
         <div className="flex-1 space-y-6">
+          {/* Seasonal Colônia CCSP Banner (only in January when at least 1 Colônia day is configured) */}
+          {currentMonth.getMonth() === 0 && (() => {
+            const monthDaysList = eachDayOfInterval({ start: monthStart, end: monthEnd });
+            const coloniaDays = monthDaysList.filter(d =>
+              getDayConfig(format(d, 'yyyy-MM-dd')).parties?.some(isColoniaCcspSlot)
+            );
+            if (coloniaDays.length === 0) return null;
+
+            const firstDay = coloniaDays[0];
+            const lastDay = coloniaDays[coloniaDays.length - 1];
+            const dateRangeLabel = coloniaDays.length === 1
+              ? format(firstDay, "dd/MM")
+              : `${format(firstDay, "dd")} a ${format(lastDay, "dd/MM")}`;
+
+            const firstSlot = getDayConfig(format(firstDay, 'yyyy-MM-dd')).parties?.find(isColoniaCcspSlot);
+            const timeLabel = firstSlot?.time || '09h até 17h';
+            const paymentDueLabel = format(new Date(currentMonth.getFullYear(), 1, 15), 'dd/MM');
+
+            const myMarkedCount = !isAdmin && myEmployee
+              ? coloniaDays.filter(d => {
+                  const dStr = format(d, 'yyyy-MM-dd');
+                  const cSlot = getDayConfig(dStr).parties?.find(isColoniaCcspSlot);
+                  return Boolean(
+                    myEmployee.availabilities?.includes(`${dStr}_party`) ||
+                    (cSlot && myEmployee.availabilities?.includes(`${dStr}_party_${cSlot.id}`))
+                  );
+                }).length
+              : 0;
+
+            const totalAdminColoniaWorkers = isAdmin
+              ? coloniaDays.reduce((acc, d) => {
+                  const dStr = format(d, 'yyyy-MM-dd');
+                  return acc + employees.filter(emp =>
+                    emp.workDays.some(wd => wd.date === dStr && wd.type === 'party' && !wd.isCancelled && isColoniaCcspWorkDay(wd))
+                  ).length;
+                }, 0)
+              : 0;
+
+            return (
+              <div className="relative overflow-hidden bg-gradient-to-r from-teal-500/15 via-cyan-500/10 to-amber-500/15 border border-teal-400/45 rounded-xl p-3.5 md:p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative z-10 flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-400 to-amber-300 text-slate-950 flex items-center justify-center shrink-0 shadow-sm">
+                    <Sun size={20} className="stroke-[2.5]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm md:text-base font-black text-teal-950 dark:text-teal-100">
+                        Colônia CCSP — Especial de Férias
+                      </h3>
+                      <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-teal-500/20 text-teal-800 dark:text-teal-200 border border-teal-400/40 tabular-nums whitespace-nowrap">
+                        {dateRangeLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] md:text-xs text-teal-900/80 dark:text-teal-100/80 font-medium mt-0.5 tabular-nums">
+                      {timeLabel} · Diária CCSP padrão · Previsão de pagamento {paymentDueLabel}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex items-center gap-2 shrink-0">
+                  {isAdmin ? (
+                    <>
+                      <span className="text-[11px] font-bold text-teal-900 dark:text-teal-200 bg-teal-500/15 border border-teal-400/35 px-2.5 py-1 rounded-lg tabular-nums whitespace-nowrap">
+                        {totalAdminColoniaWorkers} {totalAdminColoniaWorkers === 1 ? 'alocação' : 'alocações'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDay(firstDay);
+                          setIsDayModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-teal-400 to-amber-300 hover:from-teal-300 hover:to-amber-200 text-slate-950 font-black text-xs transition-all shadow-sm active:scale-95 whitespace-nowrap"
+                      >
+                        Gerenciar Colônia
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs font-black text-teal-900 dark:text-teal-100 bg-teal-500/20 border border-teal-400/45 px-3 py-1.5 rounded-lg tabular-nums whitespace-nowrap">
+                      {myMarkedCount > 0
+                        ? `${myMarkedCount} de ${coloniaDays.length} ${coloniaDays.length === 1 ? 'dia marcado' : 'dias marcados'}`
+                        : 'Disponível para marcar no calendário'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="bg-brand-card border border-brand-border rounded-xl overflow-hidden shadow-2xl">
             {/* Calendar Header */}
-            <div className="flex items-center justify-between p-3 md:p-6 border-b border-brand-border bg-brand-bg/30">
-              <div className="flex items-center gap-3 md:gap-4">
-                <div className="overflow-hidden py-0.5 min-w-[140px] md:min-w-[180px]">
+            <div className={cn(
+              "relative overflow-hidden flex items-center justify-between p-3 md:p-6 border-b border-brand-border transition-colors",
+              currentMonth.getMonth() === 0
+                ? "bg-gradient-to-r from-teal-500/[0.11] via-cyan-400/[0.05] to-amber-400/[0.11]"
+                : "bg-brand-bg/30"
+            )}>
+              {currentMonth.getMonth() === 0 && <JanuarySkyOverlay />}
+
+              <div className="relative z-10 flex items-center gap-3 md:gap-4">
+                <div className="overflow-visible py-0.5 min-w-[140px] md:min-w-[180px]">
                   <AnimatePresence mode="wait" custom={direction} initial={false}>
                     <motion.h2
                       key={format(currentMonth, 'yyyy-MM')}
@@ -2004,6 +2114,9 @@ export default function CalendarView({
                       className="text-base md:text-xl font-black text-brand-text flex items-center gap-2"
                     >
                       <span className="capitalize">{format(currentMonth, 'MMMM yyyy', { locale: ptBR })}</span>
+                      {currentMonth.getMonth() === 0 && (
+                        <AnimatedKiteIcon size={24} className="ml-0.5" />
+                      )}
                       {isAdmin && isDeadlinePassed && (
                         <button 
                           onClick={() => setShowDeadlineAdminCard(prev => !prev)}
@@ -2039,7 +2152,7 @@ export default function CalendarView({
                 </div>
               </div>
               
-              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+              <div className="relative z-10 flex items-center gap-2 sm:gap-3 flex-wrap">
                 {/* Mobile / Tablet Legenda trigger button */}
                 <button
                   type="button"
@@ -2106,6 +2219,14 @@ export default function CalendarView({
                     <span>Abertura Extra</span>
                   </div>
 
+                  {/* Colônia CCSP */}
+                  {(currentMonth.getMonth() === 0 || eachDayOfInterval({ start: monthStart, end: monthEnd }).some(d => getDayConfig(format(d, 'yyyy-MM-dd')).parties?.some(isColoniaCcspSlot))) && (
+                    <div className="flex items-center gap-1 bg-teal-500/15 text-teal-300 border border-teal-400/40 px-2 py-0.5 rounded-md">
+                      <Sun size={10} className="text-amber-300" />
+                      <span>Colônia</span>
+                    </div>
+                  )}
+
                   {/* Desktop icon button to open details */}
                   <button
                     type="button"
@@ -2162,8 +2283,11 @@ export default function CalendarView({
                   const workersCommonCount = employees.filter(emp => 
                     emp.workDays.some(d => d.date === dayStr && d.type === 'common' && !d.isCancelled)
                   ).length;
-                  const workersPartyCount = employees.filter(emp => 
-                    emp.workDays.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled)
+                  const workersColoniaCount = employees.filter(emp => 
+                    emp.workDays.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled && isColoniaCcspWorkDay(d))
+                  ).length;
+                  const workersRegularPartyCount = employees.filter(emp => 
+                    emp.workDays.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled && !isColoniaCcspWorkDay(d))
                   ).length;
                   const availablesCommonCount = employees.filter(emp => 
                     emp.availabilities?.includes(dayStr) || emp.availabilities?.includes(`${dayStr}_common`)
@@ -2182,35 +2306,64 @@ export default function CalendarView({
                   const isCommonActive = config.isCommon || isExtraordinary;
                   const isMyAvailableCommon = isCommonActive && !isMyCancelledCommon && (myEmployee?.availabilities?.includes(dayStr) || myEmployee?.availabilities?.includes(`${dayStr}_common`));
                   
-                  // Calculate party availabilities with exact fraction
+                  // Split Colônia CCSP slot from regular Parties
                   const dayParties = (config.parties && config.parties.length > 0)
                     ? config.parties
                     : (config.isParty ? [{ id: 'default_party', name: 'Festa', time: config.partyTime }] : []);
-                  const totalDayParties = dayParties.length;
+                  const coloniaSlot = dayParties.find(p => isColoniaCcspSlot(p));
+                  const hasColonia = Boolean(coloniaSlot);
+                  const regularParties = dayParties.filter(p => !isColoniaCcspSlot(p));
+                  const totalRegularParties = regularParties.length;
 
-                  let mySelectedPartiesCount = 0;
-                  if (config.isParty && !isMyCancelledParty && myEmployee?.availabilities) {
+                  const isMyAvailableColonia = Boolean(
+                    hasColonia &&
+                    !isMyCancelledParty &&
+                    myEmployee?.availabilities &&
+                    (myEmployee.availabilities.includes(`${dayStr}_party`) ||
+                      (coloniaSlot && myEmployee.availabilities.includes(`${dayStr}_party_${coloniaSlot.id}`)))
+                  );
+
+                  let mySelectedRegularPartiesCount = 0;
+                  if (totalRegularParties > 0 && !isMyCancelledParty && myEmployee?.availabilities) {
                     if (myEmployee.availabilities.includes(`${dayStr}_party`)) {
-                      mySelectedPartiesCount = totalDayParties > 0 ? totalDayParties : 1;
+                      mySelectedRegularPartiesCount = totalRegularParties;
                     } else {
-                      mySelectedPartiesCount = dayParties.filter(p => 
+                      mySelectedRegularPartiesCount = regularParties.filter(p => 
                         myEmployee.availabilities?.includes(`${dayStr}_party_${p.id}`)
                       ).length;
-                      if (mySelectedPartiesCount === 0 && myEmployee.availabilities.some(a => a.startsWith(`${dayStr}_party`))) {
-                        mySelectedPartiesCount = 1;
+                      if (!hasColonia && mySelectedRegularPartiesCount === 0 && myEmployee.availabilities.some(a => a.startsWith(`${dayStr}_party`))) {
+                        mySelectedRegularPartiesCount = 1;
                       }
                     }
                   }
-                  const isMyAvailableParty = mySelectedPartiesCount > 0;
+                  const isMyAvailableRegularParty = mySelectedRegularPartiesCount > 0;
                   const isMyScheduledCommon = myEmployee?.workDays?.some(d => d.date === dayStr && d.type === 'common' && !d.isCancelled);
-                  const isMyScheduledParty = myEmployee?.workDays?.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled);
+                  const isMyScheduledColonia = myEmployee?.workDays?.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled && isColoniaCcspWorkDay(d));
+                  const isMyScheduledRegularParty = myEmployee?.workDays?.some(d => d.date === dayStr && d.type === 'party' && !d.isCancelled && !isColoniaCcspWorkDay(d));
 
-                  const isMyAvailable = isMyAvailableCommon || isMyAvailableParty;
-                  const isMyScheduled = isMyScheduledCommon || isMyScheduledParty;
+                  const isMyAvailable = isMyAvailableCommon || isMyAvailableColonia || isMyAvailableRegularParty;
+                  const isMyScheduled = isMyScheduledCommon || isMyScheduledColonia || isMyScheduledRegularParty;
 
                   const isCurrentMonth = isSameMonth(day, monthStart);
                   const isSelected = selectedDay && isSameDay(day, selectedDay);
                   const isTodayDate = isToday(day);
+
+                  const prevCalDay = idx % 7 !== 0 ? calendarDays[idx - 1] : null;
+                  const nextCalDay = idx % 7 !== 6 ? calendarDays[idx + 1] : null;
+                  const hasPrevColonia = Boolean(
+                    isCurrentMonth &&
+                    hasColonia &&
+                    prevCalDay &&
+                    isSameMonth(prevCalDay, monthStart) &&
+                    getDayConfig(format(prevCalDay, 'yyyy-MM-dd')).parties?.some(isColoniaCcspSlot)
+                  );
+                  const hasNextColonia = Boolean(
+                    isCurrentMonth &&
+                    hasColonia &&
+                    nextCalDay &&
+                    isSameMonth(nextCalDay, monthStart) &&
+                    getDayConfig(format(nextCalDay, 'yyyy-MM-dd')).parties?.some(isColoniaCcspSlot)
+                  );
                   
                   const isPartyDeadlinePassed = config.partyDeadline 
                     ? (new Date() > new Date(config.partyDeadline)) 
@@ -2223,9 +2376,14 @@ export default function CalendarView({
                   const isOpenForAvailability = isCurrentMonth && (isCcspOpen || isPartyOpen || isExtraordinary);
                   const showBeam = isCurrentMonth && !isMyScheduled && (isOpenForAvailability || (!isAdmin && isMyAvailable));
                   const isGreenBeam = !isAdmin && isMyAvailable;
+                  const isColoniaOnlyAvailable = isMyAvailableColonia && !isMyAvailableCommon && !isMyAvailableRegularParty;
                   const beamGradient = isGreenBeam
-                    ? 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #34d399 300deg, #10b981 340deg, transparent 360deg)'
-                    : 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #61C4F2 300deg, #38bdf8 340deg, transparent 360deg)';
+                    ? (isColoniaOnlyAvailable
+                        ? 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #2dd4bf 300deg, #fbbf24 340deg, transparent 360deg)'
+                        : 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #34d399 300deg, #10b981 340deg, transparent 360deg)')
+                    : (hasColonia
+                        ? 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #2dd4bf 300deg, #fbbf24 340deg, transparent 360deg)'
+                        : 'conic-gradient(from 0deg, transparent 0deg, transparent 260deg, #61C4F2 300deg, #38bdf8 340deg, transparent 360deg)');
 
                   return (
                     <motion.div
@@ -2249,20 +2407,41 @@ export default function CalendarView({
                                 ? "cursor-not-allowed opacity-80" 
                                 : "cursor-not-allowed opacity-30"
                         ),
+                        // Turquesa + Sol surface for Colônia CCSP days
+                        isCurrentMonth && hasColonia && !isSelected && "bg-gradient-to-br from-teal-500/[0.11] via-cyan-500/[0.06] to-amber-400/[0.09] border-teal-400/45",
                         // Status styling for admin
                         isAdmin && isSelected && !isReadOnly && "bg-brand-primary/10 ring-2 ring-brand-primary border-brand-primary z-10",
-                        isAdmin && !isSelected && config.isCommon && "bg-emerald-500/[0.03] border-emerald-500/20",
-                        isAdmin && !isSelected && config.isParty && "bg-brand-party/[0.03] border-brand-party/20",
+                        isAdmin && !isSelected && !hasColonia && config.isCommon && "bg-emerald-500/[0.03] border-emerald-500/20",
+                        isAdmin && !isSelected && !hasColonia && config.isParty && "bg-brand-party/[0.03] border-brand-party/20",
                         isAdmin && isExtraordinary && "border-amber-500/40 bg-amber-500/[0.04]",
                         // Status styling for recreador when scheduled
-                        !isAdmin && isMyScheduled && "bg-amber-100 dark:bg-[#f2d861]/25 border-2 border-amber-400 dark:border-[#f2d861] shadow-sm z-10",
-                        !isAdmin && !isMyScheduled && isMyAvailable && "border-2 border-emerald-500/60 dark:border-emerald-400/60 z-10",
+                        !isAdmin && isMyScheduled && (
+                          isMyScheduledColonia && !isMyScheduledCommon && !isMyScheduledRegularParty
+                            ? "bg-gradient-to-br from-teal-500/20 via-cyan-500/10 to-amber-400/20 border-2 border-teal-400 shadow-sm z-10"
+                            : "bg-amber-100 dark:bg-[#f2d861]/25 border-2 border-amber-400 dark:border-[#f2d861] shadow-sm z-10"
+                        ),
+                        !isAdmin && !isMyScheduled && isMyAvailable && (
+                          isColoniaOnlyAvailable
+                            ? "border-2 border-teal-400/75 z-10"
+                            : "border-2 border-emerald-500/60 dark:border-emerald-400/60 z-10"
+                        ),
                         idx % 7 === 6 && "border-r-0"
                       )}
                     >
+                      {/* Connected Summer Top Ribbon across consecutive Colônia CCSP days */}
+                      {isCurrentMonth && hasColonia && (
+                        <div
+                          className={cn(
+                            "absolute top-0 h-[3px] bg-gradient-to-r from-teal-400 via-cyan-300 to-amber-300 pointer-events-none z-20",
+                            hasPrevColonia ? "left-0" : "left-1 rounded-l-full",
+                            hasNextColonia ? "right-0" : "right-1 rounded-r-full"
+                          )}
+                        />
+                      )}
+
                       {/* Edge Particle Burst on Availability Click */}
                       {activeParticleDays[dayStr] && (Date.now() - activeParticleDays[dayStr] < 900) && (
-                        <EdgeParticleBurst key={activeParticleDays[dayStr]} isParty={config.isParty} />
+                        <EdgeParticleBurst key={activeParticleDays[dayStr]} isParty={config.isParty} isColonia={hasColonia} />
                       )}
 
                       {/* Animated Moving Border with Solid Opaque Inner Mask */}
@@ -2282,8 +2461,10 @@ export default function CalendarView({
                               !isAdmin && isMyScheduled
                                 ? "bg-amber-100 dark:bg-[#2b2716]"
                                 : !isAdmin && isMyAvailable 
-                                  ? "bg-emerald-100 dark:bg-[#0f2d22]" 
-                                  : "bg-brand-card"
+                                  ? (isColoniaOnlyAvailable ? "bg-teal-50 dark:bg-[#0d272b]" : "bg-emerald-100 dark:bg-[#0f2d22]")
+                                  : hasColonia
+                                    ? "bg-teal-50/90 dark:bg-[#0d2428]"
+                                    : "bg-brand-card"
                             )} 
                           />
                         </div>
@@ -2299,10 +2480,16 @@ export default function CalendarView({
                             isTodayDate 
                               ? "bg-brand-primary text-slate-900 font-extrabold shadow-sm" 
                               : !isAdmin && isMyScheduled 
-                                ? "bg-brand-primary text-slate-900 font-extrabold shadow-sm" 
+                                ? (isMyScheduledColonia && !isMyScheduledCommon && !isMyScheduledRegularParty
+                                    ? "bg-gradient-to-br from-teal-400 to-amber-300 text-slate-950 font-extrabold shadow-sm"
+                                    : "bg-brand-primary text-slate-900 font-extrabold shadow-sm")
                                 : !isAdmin && isMyAvailable 
-                                  ? "text-emerald-950 dark:text-emerald-200 font-black bg-emerald-500/20" 
-                                  : "text-brand-muted group-hover:text-brand-text",
+                                  ? (isColoniaOnlyAvailable
+                                      ? "text-teal-950 dark:text-teal-200 font-black bg-teal-500/25"
+                                      : "text-emerald-950 dark:text-emerald-200 font-black bg-emerald-500/20")
+                                  : hasColonia && isCurrentMonth
+                                    ? "text-teal-900 dark:text-teal-200 bg-teal-500/15"
+                                    : "text-brand-muted group-hover:text-brand-text",
                             isAdmin && isSelected && !isTodayDate && !isReadOnly && "text-brand-primary bg-brand-primary/20",
                             !isAdmin && !isMyScheduled && !config.isCommon && !config.isParty && "text-brand-muted/50"
                           )}>
@@ -2322,14 +2509,21 @@ export default function CalendarView({
                               </div>
                             )}
 
-                            {/* Party indicator badge (single badge) */}
-                            {config.isParty && (() => {
-                              const partiesList = config.parties && config.parties.length > 0 
-                                ? config.parties 
-                                : [{ id: 'def', name: 'Festa', time: config.partyTime }];
-                              
-                              const isMultiple = partiesList.length > 1;
-                              const tooltipTitle = partiesList.map(p => p.time ? `${p.name} (${p.time})` : p.name).join(', ');
+                            {/* Colônia CCSP Badge */}
+                            {coloniaSlot && (
+                              <span
+                                className="inline-flex items-center gap-0.5 text-[7px] md:text-[8px] bg-gradient-to-r from-teal-500/25 to-amber-500/20 text-teal-800 dark:text-teal-200 border border-teal-400/50 px-1 py-0.2 rounded font-black uppercase tracking-wider truncate max-w-full shadow-2xs"
+                                title={`${coloniaSlot.name}${coloniaSlot.time ? ` (${coloniaSlot.time})` : ''}`}
+                              >
+                                <Sun size={9} className="text-amber-500 dark:text-amber-300 shrink-0" />
+                                <span className="truncate">Colônia</span>
+                              </span>
+                            )}
+
+                            {/* Regular Party indicator badge */}
+                            {regularParties.length > 0 && (() => {
+                              const isMultiple = regularParties.length > 1;
+                              const tooltipTitle = regularParties.map(p => p.time ? `${p.name} (${p.time})` : p.name).join(', ');
                               
                               return (
                                 <span 
@@ -2339,8 +2533,8 @@ export default function CalendarView({
                                   <span className="shrink-0">🎉</span>
                                   <span className="truncate">
                                     {isMultiple 
-                                      ? `${partiesList.length} Festas` 
-                                      : (partiesList[0].name && partiesList[0].name !== 'Festa' ? partiesList[0].name : (partiesList[0].time || config.partyTime || 'Festa'))
+                                      ? `${regularParties.length} Festas` 
+                                      : (regularParties[0].name && regularParties[0].name !== 'Festa' ? regularParties[0].name : (regularParties[0].time || config.partyTime || 'Festa'))
                                     }
                                   </span>
                                 </span>
@@ -2356,19 +2550,30 @@ export default function CalendarView({
                             {config.isCommon && workersCommonCount > 0 && (
                               <div 
                                 title={`${workersCommonCount} escalados (CCSP)`}
-                                className="bg-brand-primary/20 text-brand-primary px-1.5 py-0.5 rounded-full text-[8px] md:text-[10px] font-black shrink-0"
+                                className="bg-brand-primary/20 text-brand-primary px-1.5 py-0.5 rounded-full text-[8px] md:text-[10px] font-black shrink-0 tabular-nums"
                               >
                                 {workersCommonCount} C
                               </div>
                             )}
-                            
-                            {/* Party scheduled count */}
-                            {config.isParty && workersPartyCount > 0 && (
+
+                            {/* Colônia scheduled count */}
+                            {hasColonia && workersColoniaCount > 0 && (
                               <div 
-                                title={`${workersPartyCount} escalados (Festa)`}
-                                className="bg-brand-party/10 dark:bg-brand-party/20 text-brand-party dark:text-brand-party px-1.5 py-0.5 rounded-full text-[8px] md:text-[10px] font-black shrink-0"
+                                title={`${workersColoniaCount} escalados (Colônia CCSP)`}
+                                className="bg-teal-500/20 text-teal-700 dark:text-teal-200 border border-teal-400/40 px-1.5 py-0.5 rounded-full text-[8px] md:text-[10px] font-black shrink-0 tabular-nums flex items-center gap-0.5"
                               >
-                                {workersPartyCount} F 🥳
+                                <span>{workersColoniaCount} Col</span>
+                                <Sun size={9} className="text-amber-400 shrink-0" />
+                              </div>
+                            )}
+                            
+                            {/* Regular Party scheduled count */}
+                            {regularParties.length > 0 && workersRegularPartyCount > 0 && (
+                              <div 
+                                title={`${workersRegularPartyCount} escalados (Festa)`}
+                                className="bg-brand-party/10 dark:bg-brand-party/20 text-brand-party dark:text-brand-party px-1.5 py-0.5 rounded-full text-[8px] md:text-[10px] font-black shrink-0 tabular-nums"
+                              >
+                                {workersRegularPartyCount} F 🥳
                               </div>
                             )}
                           </div>
@@ -2393,9 +2598,30 @@ export default function CalendarView({
                                 <span className="font-mono">1/1</span>
                               </div>
                             )}
+
+                            {/* Colônia scheduling */}
+                            {hasColonia && isMyScheduledColonia && (
+                              <div 
+                                title="Você está escalado para Colônia CCSP neste dia"
+                                className="bg-gradient-to-r from-teal-400 to-amber-300 text-slate-950 px-1 md:px-1.5 py-0.5 rounded text-[7px] md:text-[8.5px] font-black uppercase tracking-wider text-center shrink-0 shadow-xs whitespace-nowrap flex items-center gap-0.5"
+                              >
+                                <Sun size={9} className="shrink-0" />
+                                <span className="hidden lg:inline">Colônia</span>
+                                <span className="lg:hidden">Esc.</span>
+                              </div>
+                            )}
+                            {hasColonia && isMyAvailableColonia && !isMyScheduledColonia && (
+                              <div 
+                                title="Disponibilidade confirmada para Colônia CCSP (1/1)"
+                                className="bg-teal-500 text-slate-950 px-1 md:px-1.5 py-0.5 rounded text-[7px] md:text-[8.5px] font-black tracking-tight uppercase text-center shrink-0 flex items-center justify-center gap-0.5 shadow-xs whitespace-nowrap"
+                              >
+                                <Sun size={9} className="shrink-0" />
+                                <span className="font-mono">1/1</span>
+                              </div>
+                            )}
                             
-                            {/* Party scheduling */}
-                            {config.isParty && isMyScheduledParty && (
+                            {/* Regular Party scheduling */}
+                            {regularParties.length > 0 && isMyScheduledRegularParty && (
                               <div 
                                 title="Você está escalado para Festa neste dia"
                                 className="bg-brand-party text-white dark:bg-brand-party dark:text-slate-950 px-1 md:px-1.5 py-0.5 rounded text-[7px] md:text-[8.5px] font-black uppercase tracking-wider text-center shrink-0 shadow-xs whitespace-nowrap flex items-center gap-0.5"
@@ -2405,13 +2631,13 @@ export default function CalendarView({
                                 <span className="lg:hidden">Esc.</span>
                               </div>
                             )}
-                            {config.isParty && isMyAvailableParty && !isMyScheduledParty && (
+                            {regularParties.length > 0 && isMyAvailableRegularParty && !isMyScheduledRegularParty && (
                               <div 
-                                title={`Disponibilidade confirmada para ${mySelectedPartiesCount} de ${totalDayParties} festa(s)`}
+                                title={`Disponibilidade confirmada para ${mySelectedRegularPartiesCount} de ${totalRegularParties} festa(s)`}
                                 className="bg-brand-party/95 text-white dark:bg-brand-party dark:text-slate-950 px-1 md:px-1.5 py-0.5 rounded text-[7px] md:text-[8.5px] font-black tracking-tight uppercase text-center shrink-0 flex items-center justify-center gap-0.5 shadow-xs whitespace-nowrap"
                               >
                                 <span className="text-[8px] md:text-[9px] leading-none">🎉</span>
-                                <span className="font-mono">{mySelectedPartiesCount}/{totalDayParties}</span>
+                                <span className="font-mono">{mySelectedRegularPartiesCount}/{totalRegularParties}</span>
                               </div>
                             )}
                           </div>
@@ -2842,9 +3068,10 @@ export default function CalendarView({
                                 return dayParties.length > 0 ? (
                                   dayParties.map((party, pIdx) => {
                                     const isChosen = hasSpecificPartyAvail(party.id);
-                                    const isCoord = (party.name || '').toLowerCase().includes('coordena');
-                                    const isOffice = (party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio');
-                                    const isJanitor = (party.name || '').toLowerCase().includes('zelador');
+                                    const isColonia = isColoniaCcspSlot(party);
+                                    const isCoord = !isColonia && (party.name || '').toLowerCase().includes('coordena');
+                                    const isOffice = !isColonia && ((party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio'));
+                                    const isJanitor = !isColonia && (party.name || '').toLowerCase().includes('zelador');
 
                                     if (isChosen) {
                                       return (
@@ -2855,17 +3082,19 @@ export default function CalendarView({
                                           onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                           className={cn(
                                             "text-[10px] font-black px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate border shadow-xs active:scale-95",
-                                            isOffice
-                                              ? "bg-blue-500/10 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/30 hover:border-blue-400"
-                                              : isJanitor
-                                                ? "bg-zinc-500/10 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/30 hover:border-zinc-400"
-                                                : isCoord
-                                                  ? "bg-cyan-500/10 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/30 hover:border-cyan-400"
-                                                  : "bg-brand-party/10 hover:bg-brand-party text-brand-party dark:text-brand-party hover:text-white border-brand-party/30 hover:border-brand-party"
+                                            isColonia
+                                              ? "bg-teal-500/15 hover:bg-teal-400 text-teal-200 hover:text-slate-950 border-teal-400/45 hover:border-teal-300"
+                                              : isOffice
+                                                ? "bg-blue-500/10 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/30 hover:border-blue-400"
+                                                : isJanitor
+                                                  ? "bg-zinc-500/10 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/30 hover:border-zinc-400"
+                                                  : isCoord
+                                                    ? "bg-cyan-500/10 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/30 hover:border-cyan-400"
+                                                    : "bg-brand-party/10 hover:bg-brand-party text-brand-party dark:text-brand-party hover:text-white border-brand-party/30 hover:border-brand-party"
                                           )}
                                           title={`Escalar para ${party.name}${party.time ? ` (${party.time})` : ''} (Optado pelo recreador)`}
                                         >
-                                          {isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} className="shrink-0" />}
+                                          {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} className="shrink-0" />}
                                           <span className="truncate">{party.name}</span>
                                         </motion.button>
                                       );
@@ -2879,17 +3108,19 @@ export default function CalendarView({
                                         onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                         className={cn(
                                           "text-[10px] font-bold bg-slate-800/60 px-2.5 py-1 rounded-lg border border-dashed border-slate-600 transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate active:scale-95",
-                                          isOffice
-                                            ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
-                                            : isJanitor
-                                              ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
-                                              : isCoord
-                                                ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
-                                                : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
+                                          isColonia
+                                            ? "hover:bg-teal-500/15 text-slate-400 hover:text-teal-200 hover:border-teal-400/50"
+                                            : isOffice
+                                              ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
+                                              : isJanitor
+                                                ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
+                                                : isCoord
+                                                  ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
+                                                  : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
                                         )}
                                         title={`Escalar para ${party.name}${party.time ? ` (${party.time})` : ''} (Escala manual pela gestão - não optado originalmente)`}
                                       >
-                                        {isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
+                                        {isColonia ? <Sun size={12} className="shrink-0 opacity-75 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
                                         <span className="truncate">+ {party.name}</span>
                                       </motion.button>
                                     );
@@ -2989,9 +3220,10 @@ export default function CalendarView({
 
                                   return dayParties.length > 0 ? (
                                     dayParties.map((party, pIdx) => {
-                                      const isCoord = (party.name || '').toLowerCase().includes('coordena');
-                                      const isOffice = (party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio');
-                                      const isJanitor = (party.name || '').toLowerCase().includes('zelador');
+                                      const isColonia = isColoniaCcspSlot(party);
+                                      const isCoord = !isColonia && (party.name || '').toLowerCase().includes('coordena');
+                                      const isOffice = !isColonia && ((party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio'));
+                                      const isJanitor = !isColonia && (party.name || '').toLowerCase().includes('zelador');
                                       return (
                                         <motion.button 
                                           key={`${party.id || 'party'}_${pIdx}`}
@@ -3000,17 +3232,19 @@ export default function CalendarView({
                                           onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                           className={cn(
                                             "text-[10px] font-black bg-brand-bg border rounded-lg px-2.5 py-1 transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate",
-                                            isOffice
-                                              ? "border-blue-500/40 text-blue-300 hover:bg-blue-500/20 hover:border-blue-400 hover:text-blue-200"
-                                              : isJanitor
-                                                ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
-                                                : isCoord
-                                                  ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
-                                                  : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
+                                            isColonia
+                                              ? "border-teal-400/50 text-teal-200 hover:bg-teal-500/20 hover:border-teal-300"
+                                              : isOffice
+                                                ? "border-blue-500/40 text-blue-300 hover:bg-blue-500/20 hover:border-blue-400 hover:text-blue-200"
+                                                : isJanitor
+                                                  ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
+                                                  : isCoord
+                                                    ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
+                                                    : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
                                           )}
                                           title={`Escalar para ${party.name}${party.time ? ` (${party.time})` : ''}`}
                                         >
-                                          {isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} className="shrink-0" />}
+                                          {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} className="shrink-0" />}
                                           <span className="truncate">{party.name}</span>
                                         </motion.button>
                                       );
@@ -3530,10 +3764,11 @@ export default function CalendarView({
                       const isLocked = isPartyChecked && isOptionLockedForEmployee(dateStr, partyKey, myEmployee, config, isPartyDeadlinePassed);
                       const isExcludedByScope = !hasIndividualOpening && isOptionExcludedByExtraordinaryScope(dateStr, partyKey, config);
 
-                      const isCoord = (party.name || '').toLowerCase().includes('coordena');
-                      const isOffice = (party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio');
-                      const isJanitor = (party.name || '').toLowerCase().includes('zelador');
-                      const isSpecial = Boolean(party.isSpecialShift) || ['virada', 'réveillon', 'reveillon', 'ano novo', 'turno'].some(kw => (party.name || '').toLowerCase().includes(kw));
+                      const isColonia = isColoniaCcspSlot(party);
+                      const isCoord = !isColonia && (party.name || '').toLowerCase().includes('coordena');
+                      const isOffice = !isColonia && ((party.name || '').toLowerCase().includes('escritório') || (party.name || '').toLowerCase().includes('escritorio'));
+                      const isJanitor = !isColonia && (party.name || '').toLowerCase().includes('zelador');
+                      const isSpecial = !isColonia && (Boolean(party.isSpecialShift) || ['virada', 'réveillon', 'reveillon', 'ano novo', 'turno'].some(kw => (party.name || '').toLowerCase().includes(kw)));
 
                       return (
                         <motion.label 
@@ -3547,21 +3782,29 @@ export default function CalendarView({
                               ? "bg-red-500/5 border-red-500/20 text-gray-500 cursor-not-allowed opacity-75"
                               : "cursor-pointer",
                             isPartyChecked 
-                              ? isCoord
-                                ? "bg-cyan-500/15 border-cyan-500/60 text-cyan-300 ring-2 ring-cyan-500/30"
-                                : isOffice
-                                  ? "bg-blue-500/15 border-blue-500/60 text-blue-300 ring-2 ring-blue-500/30"
-                                  : isJanitor
-                                    ? "bg-zinc-500/15 border-zinc-500/60 text-zinc-300 ring-2 ring-zinc-500/30"
-                                    : isSpecial
-                                      ? "bg-amber-500/15 border-amber-500/60 text-amber-200 ring-2 ring-amber-500/30"
-                                      : "bg-brand-party/15 border-brand-party/60 text-brand-party dark:text-brand-party ring-2 ring-brand-party/30" 
-                              : (!isExcludedByScope && "bg-brand-bg/40 border-brand-border text-brand-muted hover:border-brand-primary/30 hover:bg-brand-bg/70")
+                              ? isColonia
+                                ? "bg-gradient-to-r from-teal-500/20 via-cyan-500/15 to-amber-500/15 border-teal-400/70 text-teal-100 ring-2 ring-teal-400/35"
+                                : isCoord
+                                  ? "bg-cyan-500/15 border-cyan-500/60 text-cyan-300 ring-2 ring-cyan-500/30"
+                                  : isOffice
+                                    ? "bg-blue-500/15 border-blue-500/60 text-blue-300 ring-2 ring-blue-500/30"
+                                    : isJanitor
+                                      ? "bg-zinc-500/15 border-zinc-500/60 text-zinc-300 ring-2 ring-zinc-500/30"
+                                      : isSpecial
+                                        ? "bg-amber-500/15 border-amber-500/60 text-amber-200 ring-2 ring-amber-500/30"
+                                        : "bg-brand-party/15 border-brand-party/60 text-brand-party dark:text-brand-party ring-2 ring-brand-party/30" 
+                              : (!isExcludedByScope && (
+                                  isColonia
+                                    ? "bg-gradient-to-r from-teal-500/[0.08] to-amber-500/[0.06] border-teal-400/35 text-teal-100 hover:border-teal-300/70"
+                                    : "bg-brand-bg/40 border-brand-border text-brand-muted hover:border-brand-primary/30 hover:bg-brand-bg/70"
+                                ))
                           )}
                         >
                           <div className="flex flex-col space-y-1 pr-2">
                             <span className="font-extrabold text-sm text-brand-text flex items-center gap-1.5 flex-wrap">
-                              {isCoord ? (
+                              {isColonia ? (
+                                <Sun size={16} className="text-amber-300 fill-amber-300/30 shrink-0" />
+                              ) : isCoord ? (
                                 <ShieldCheck size={16} className="text-cyan-400 shrink-0" />
                               ) : isOffice ? (
                                 <Briefcase size={16} className="text-blue-400 shrink-0" />
@@ -3573,7 +3816,7 @@ export default function CalendarView({
                                 <span>🎉</span>
                               )}
                               <span className={cn(
-                                isCoord ? "text-cyan-200" : isOffice ? "text-blue-200" : isJanitor ? "text-zinc-200" : isSpecial ? "text-amber-200" : ""
+                                isColonia ? "text-teal-200" : isCoord ? "text-cyan-200" : isOffice ? "text-blue-200" : isJanitor ? "text-zinc-200" : isSpecial ? "text-amber-200" : ""
                               )}>
                                 {party.name && party.name !== 'Festa' ? party.name : 'Festa'}
                               </span>
@@ -3594,20 +3837,22 @@ export default function CalendarView({
                               <div className="flex flex-col gap-1 mt-1">
                                 <div className={cn(
                                   "flex items-center gap-1.5 text-xs font-extrabold border px-2.5 py-1 rounded-lg w-fit",
-                                  isCoord
-                                    ? "text-cyan-300 bg-cyan-500/15 border-cyan-500/30"
-                                    : isOffice
-                                      ? "text-blue-300 bg-blue-500/15 border-blue-500/30"
-                                      : isJanitor
-                                        ? "text-zinc-300 bg-zinc-500/15 border-zinc-500/30"
-                                        : isSpecial
-                                          ? "text-amber-200 bg-amber-500/15 border-amber-500/30"
-                                          : "text-brand-party dark:text-brand-party bg-brand-party/15 border-brand-party/30"
+                                  isColonia
+                                    ? "text-teal-200 bg-teal-500/15 border-teal-400/40"
+                                    : isCoord
+                                      ? "text-cyan-300 bg-cyan-500/15 border-cyan-500/30"
+                                      : isOffice
+                                        ? "text-blue-300 bg-blue-500/15 border-blue-500/30"
+                                        : isJanitor
+                                          ? "text-zinc-300 bg-zinc-500/15 border-zinc-500/30"
+                                          : isSpecial
+                                            ? "text-amber-200 bg-amber-500/15 border-amber-500/30"
+                                            : "text-brand-party dark:text-brand-party bg-brand-party/15 border-brand-party/30"
                                 )}>
-                                  <Clock size={13} className={isCoord ? "text-cyan-400 shrink-0" : isOffice ? "text-blue-400 shrink-0" : isJanitor ? "text-zinc-400 shrink-0" : isSpecial ? "text-amber-300 shrink-0" : "text-brand-party shrink-0"} />
+                                  <Clock size={13} className={isColonia ? "text-amber-300 shrink-0" : isCoord ? "text-cyan-400 shrink-0" : isOffice ? "text-blue-400 shrink-0" : isJanitor ? "text-zinc-400 shrink-0" : isSpecial ? "text-amber-300 shrink-0" : "text-brand-party shrink-0"} />
                                   <span>Horário: {party.time || config.partyTime}</span>
                                 </div>
-                                {(party.customPayMode && party.customPayMode !== 'default_party') || (party.customPaymentDueDate && /^\d{4}-\d{2}-\d{2}$/.test(party.customPaymentDueDate)) || isReveillonViradaWorkDay({ date: dateStr, partyId: party.id, partyName: party.name }) ? (
+                                {(party.customPayMode && party.customPayMode !== 'default_party') || (party.customPaymentDueDate && /^\d{4}-\d{2}-\d{2}$/.test(party.customPaymentDueDate)) || isReveillonViradaWorkDay({ date: dateStr, partyId: party.id, partyName: party.name }) || isColoniaCcspWorkDay({ date: dateStr, partyId: party.id, partyName: party.name }) ? (
                                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                     {party.customPayMode && party.customPayMode !== 'default_party' && (
                                       <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded">
@@ -3622,7 +3867,7 @@ export default function CalendarView({
                                       <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded">
                                         Prev. Pgto: {format(parseISO(party.customPaymentDueDate), 'dd/MM')}
                                       </span>
-                                    ) : isReveillonViradaWorkDay({ date: dateStr, partyId: party.id, partyName: party.name }) ? (
+                                    ) : (isReveillonViradaWorkDay({ date: dateStr, partyId: party.id, partyName: party.name }) || isColoniaCcspWorkDay({ date: dateStr, partyId: party.id, partyName: party.name })) ? (
                                       <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded">
                                         Prev. Pgto: {format(addMonths(startOfMonth(parseISO(`${dateStr}T12:00:00`)), 1), '15/MM')}
                                       </span>
@@ -3634,7 +3879,7 @@ export default function CalendarView({
                             ) : (
                               <div className="flex flex-col gap-0.5">
                                 <span className="text-xs text-brand-muted">
-                                  {isCoord ? 'Plantão de Coordenação' : isOffice ? 'Trabalho no Escritório' : isJanitor ? 'Serviços de Zeladoria' : isSpecial ? 'Turno especial com escala própria' : 'Trabalhar em eventos e festas extras'}
+                                  {isColonia ? 'Colônia de Férias CCSP' : isCoord ? 'Plantão de Coordenação' : isOffice ? 'Trabalho no Escritório' : isJanitor ? 'Serviços de Zeladoria' : isSpecial ? 'Turno especial com escala própria' : 'Trabalhar em eventos e festas extras'}
                                 </span>
                                 <span className="text-[10px] font-mono text-brand-muted/80 italic">{partyDeadlineDisplay}</span>
                               </div>
@@ -3697,10 +3942,10 @@ export default function CalendarView({
                               animate={{
                                 scale: isPartyChecked ? [0.8, 1.25, 1] : 1,
                                 backgroundColor: isPartyChecked 
-                                  ? (isCoord ? "#06b6d4" : isOffice ? "#3b82f6" : isJanitor ? "#71717a" : "#ac67e6") 
+                                  ? (isColonia ? "#14b8a6" : isCoord ? "#06b6d4" : isOffice ? "#3b82f6" : isJanitor ? "#71717a" : "#ac67e6") 
                                   : "rgba(255,255,255,0.05)",
                                 borderColor: isPartyChecked 
-                                  ? (isCoord ? "#22d3ee" : isOffice ? "#60a5fa" : isJanitor ? "#a1a1aa" : "#ac67e6") 
+                                  ? (isColonia ? "#2dd4bf" : isCoord ? "#22d3ee" : isOffice ? "#60a5fa" : isJanitor ? "#a1a1aa" : "#ac67e6") 
                                   : "rgba(255,255,255,0.2)"
                               }}
                               transition={{ duration: 0.3, ease: "easeOut" }}
@@ -3756,6 +4001,8 @@ export default function CalendarView({
           onPasteTeam={handlePasteTeam}
           dayConfig={selectedDay ? getDayConfig(format(selectedDay, 'yyyy-MM-dd')) : { isCommon: false, isParty: false, partyTime: '' }}
           onUpdateDayConfig={onUpdateDayConfig || (() => {})}
+          allDayConfigs={dayConfigs}
+          onUpdateMultipleDayConfigs={onUpdateMultipleDayConfigs}
           isAdmin={isAdmin}
           isReadOnly={isReadOnly}
         />
