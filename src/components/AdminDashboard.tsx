@@ -555,6 +555,11 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
     );
   }, [rankingData, rankMetric, rankPeriod]);
 
+  const maxAvailabilitiesThisMonth = useMemo(() => {
+    if (rankingData.length === 0) return 1;
+    return Math.max(...rankingData.map(item => item.availabilitiesThisMonth), 1);
+  }, [rankingData]);
+
   const podiumItems = useMemo(() => {
     const items = rankingData.slice(0, 3);
     return [
@@ -892,6 +897,21 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                               <span className="block text-[8px] font-bold text-gray-500 mt-0.5">
                                 {rankPeriod === 'monthly' ? `Total: ${allTimeValue}` : `Mês: ${currentValue}`}
                               </span>
+                              {rankMetric === 'confirmed' && rankPeriod === 'monthly' && (
+                                <span
+                                  className={cn(
+                                    "block text-[8px] font-bold mt-0.5",
+                                    item.hasDeclaredNoAvailThisMonth && item.availabilitiesThisMonth === 0
+                                      ? "text-rose-400/90"
+                                      : "text-brand-party/90"
+                                  )}
+                                  title={`Disponibilidades informadas no mês: ${item.availabilitiesThisMonth}`}
+                                >
+                                  {item.hasDeclaredNoAvailThisMonth && item.availabilitiesThisMonth === 0
+                                    ? 'Indisponível'
+                                    : `Disp. mês: ${item.availabilitiesThisMonth}`}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </motion.div>
@@ -927,6 +947,10 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                     
                     const activeValue = rankPeriod === 'monthly' ? currentValue : allTimeValue;
                     const percentage = Math.max((activeValue / maxMetricValue) * 100, 2); // At least 2% so bar is visible
+                    const showMonthlyAvail = rankMetric === 'confirmed' && rankPeriod === 'monthly';
+                    const availPercentage = item.availabilitiesThisMonth > 0
+                      ? Math.max((item.availabilitiesThisMonth / maxAvailabilitiesThisMonth) * 100, 3)
+                      : 0;
 
                     return (
                       <div key={item.id} className="group relative flex items-center gap-4 p-3.5 rounded-xl bg-brand-bg/40 border border-brand-border/40 hover:border-brand-primary/20 hover:bg-brand-bg/80 transition-all duration-200">
@@ -946,10 +970,26 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
 
                         {/* Name and Bar details */}
                         <div className="flex-1 min-w-0 space-y-1.5">
-                          <div className="flex justify-between items-baseline gap-2">
-                            <div className="truncate">
-                              <span className="text-sm font-bold text-brand-text">{item.artisticName}</span>
-                              <span className="hidden sm:inline-block ml-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">{item.level}</span>
+                          <div className="flex justify-between items-start gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate">
+                                <span className="text-sm font-bold text-brand-text">{item.artisticName}</span>
+                                <span className="hidden sm:inline-block ml-2 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">{item.level}</span>
+                              </div>
+                              {showMonthlyAvail && (
+                                <span
+                                  className={cn(
+                                    "block text-[10px] font-semibold mt-0.5 truncate",
+                                    item.hasDeclaredNoAvailThisMonth && item.availabilitiesThisMonth === 0
+                                      ? "text-rose-400/90"
+                                      : "text-brand-party/90"
+                                  )}
+                                >
+                                  {item.hasDeclaredNoAvailThisMonth && item.availabilitiesThisMonth === 0
+                                    ? 'Indisponível no mês'
+                                    : `Disp. no mês: ${item.availabilitiesThisMonth} ${item.availabilitiesThisMonth === 1 ? 'dia' : 'dias'}`}
+                                </span>
+                              )}
                             </div>
                             <div className="shrink-0 text-right">
                               <span className={cn(
@@ -971,19 +1011,32 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                             </div>
                           </div>
 
-                          {/* Progress Bar */}
-                          <div className="w-full h-2 bg-brand-card rounded-full overflow-hidden border border-brand-border/40">
-                            <div 
-                              className={cn(
-                                "h-full rounded-full transition-all duration-500 ease-out",
-                                rankMetric === 'confirmed' 
-                                  ? "bg-gradient-to-r from-brand-primary/60 to-brand-primary shadow-[0_0_8px_rgba(251,191,36,0.3)]" 
-                                  : rankMetric === 'availabilities'
-                                    ? "bg-gradient-to-r from-brand-party/60 to-brand-party shadow-[0_0_8px_rgba(172,103,230,0.3)]"
-                                    : "bg-gradient-to-r from-rose-500/60 to-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]"
-                              )}
-                              style={{ width: `${percentage}%` }}
-                            />
+                          {/* Progress Bar(s) */}
+                          <div className="space-y-1">
+                            <div className="w-full h-2 bg-brand-card rounded-full overflow-hidden border border-brand-border/40">
+                              <div 
+                                className={cn(
+                                  "h-full rounded-full transition-all duration-500 ease-out",
+                                  rankMetric === 'confirmed' 
+                                    ? "bg-gradient-to-r from-brand-primary/60 to-brand-primary shadow-[0_0_8px_rgba(251,191,36,0.3)]" 
+                                    : rankMetric === 'availabilities'
+                                      ? "bg-gradient-to-r from-brand-party/60 to-brand-party shadow-[0_0_8px_rgba(172,103,230,0.3)]"
+                                      : "bg-gradient-to-r from-rose-500/60 to-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]"
+                                )}
+                                style={{ width: `${percentage}%` }}
+                              />
+                            </div>
+                            {showMonthlyAvail && (
+                              <div
+                                className="w-full h-1.5 bg-brand-card rounded-full overflow-hidden border border-brand-border/30"
+                                title={`Disponibilidades no mês: ${item.availabilitiesThisMonth}`}
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all duration-500 ease-out bg-gradient-to-r from-brand-party/60 to-brand-party"
+                                  style={{ width: `${availPercentage}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
 
                           {/* Micro-lista de datas para depuração transparente */}
