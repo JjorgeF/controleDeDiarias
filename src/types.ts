@@ -72,6 +72,8 @@ export interface WorkDay {
   cancellationViewed?: boolean;
   cancellationDismissed?: boolean;
   cancellationIgnored?: boolean;
+  cancelledByAdmin?: boolean;
+  cancellationReason?: string;
   revertedAt?: string;
   reversionReason?: string;
   revertedBy?: string;
