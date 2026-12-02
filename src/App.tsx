@@ -646,7 +646,7 @@ export default function App() {
             ? empAvails.filter(k => !lockedKeys.includes(k) && (k !== dateStr || !lockedKeys.includes(`${dateStr}_common`)))
             : (isExtraOpen ? empAvails : []);
 
-          extraKeys.forEach(extraKey => {
+          Array.from(new Set<string>(extraKeys)).forEach(extraKey => {
             const notifId = `extraordinary_avail_${emp.id}_${dateStr}_${extraKey}`;
             if (!dismissedNotificationIds.includes(notifId)) {
               let detail = 'Disponibilidade';
