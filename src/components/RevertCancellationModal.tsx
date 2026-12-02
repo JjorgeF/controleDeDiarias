@@ -272,7 +272,7 @@ export default function RevertCancellationModal({
 
               {cancelledDays.length > 0 ? (
                 <div className="grid gap-2 max-h-48 sm:max-h-56 overflow-y-auto pr-1">
-                  {cancelledDays.map((wd) => {
+                  {cancelledDays.map((wd, idx) => {
                     const isSelected = selectedDates.includes(wd.date);
                     let formattedDate = wd.date;
                     try {
@@ -289,7 +289,7 @@ export default function RevertCancellationModal({
 
                     return (
                       <div
-                        key={wd.date}
+                        key={`${wd.date}_${wd.type}_${wd.partyId || wd.id || idx}`}
                         onClick={() => toggleDateSelection(wd.date)}
                         className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
                           isSelected

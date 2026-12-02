@@ -1090,7 +1090,7 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                                     type="button"
                                     onClick={() => onOpenRevertCancellation && onOpenRevertCancellation(item.id, c.date)}
                                     className="px-2 py-0.5 rounded font-black border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white text-[10px] flex items-center gap-1 transition-all cursor-pointer group shadow-sm"
-                                    title={`Desistência de ${c.type === 'party' ? 'Festa' : 'CCSP'} para o dia ${dayNum}. Clique para reverter!`}
+                                    title={`Desistência de ${c.type === 'party' ? 'Festa' : 'CCSP'} para o dia ${dayNum}${c.cancellationReason ? ` — Motivo: ${c.cancellationReason}` : ''}. Clique para reverter!`}
                                   >
                                     <span>Dia {dayNum} {c.type === 'party' ? '🎉' : '🏢'}</span>
                                     <RotateCcw size={10} className="text-amber-400 group-hover:rotate-180 transition-transform" />
@@ -1145,10 +1145,10 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                 <div className="w-8 h-8 rounded-full border-4 border-brand-primary border-t-transparent animate-spin" />
                 <span className="text-xs text-gray-500 font-bold">Carregando logs de auditoria...</span>
               </div>
-            ) : filteredLogs.map((log) => {
+            ) : filteredLogs.map((log, idx) => {
               const { relative, absolute } = formatLogTime(log.timestamp);
               return (
-                <div key={log.id} className="group flex gap-3.5 p-3 rounded-xl bg-brand-bg/30 border border-brand-border/40 hover:bg-brand-bg/60 transition-colors">
+                <div key={`${log.id}_${idx}`} className="group flex gap-3.5 p-3 rounded-xl bg-brand-bg/30 border border-brand-border/40 hover:bg-brand-bg/60 transition-colors">
                   {/* Initials badge */}
                   <div className="w-9 h-9 rounded-full bg-brand-party/10 border border-brand-party/20 text-brand-party dark:text-brand-party flex items-center justify-center font-black text-xs shrink-0 uppercase">
                     {log.name.substring(0, 2)}

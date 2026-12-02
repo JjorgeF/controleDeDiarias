@@ -68,6 +68,7 @@ import { EmployeeMonthOverview } from './EmployeeMonthOverview';
 import { CalendarLegendModal } from './CalendarLegendModal';
 import IndividualOpeningModal from './IndividualOpeningModal';
 import { AnimatedKiteIcon, JanuarySkyOverlay } from './JanuaryVacationSky';
+import AdminForceCancelModal from './AdminForceCancelModal';
 
 interface CalendarViewProps {
   employees: Employee[];
@@ -509,6 +510,7 @@ export default function CalendarView({
   const [expandedEmployeeId, setExpandedEmployeeId] = React.useState<string | null>(null);
   const [copiedTeam, setCopiedTeam] = React.useState<string[] | null>(null);
   const [isDayModalOpen, setIsDayModalOpen] = React.useState(false);
+  const [forceCancelEmployee, setForceCancelEmployee] = React.useState<Employee | null>(null);
   const [isExtraordinaryBannerDismissed, setIsExtraordinaryBannerDismissed] = React.useState(false);
   const [isExtraordinaryDetailsOpen, setIsExtraordinaryDetailsOpen] = React.useState(true);
 
@@ -2934,6 +2936,21 @@ export default function CalendarView({
                                    {dayData?.isOvernight ? <Moon size={16} /> : dayData?.isCustomPay ? <DollarSign size={16} /> : <Clock size={16} />}
                                 </motion.button>
                               )}
+                              {isAdmin && !isReadOnly && (
+                                <motion.button
+                                  whileHover={{ scale: 1.1 }}
+                                  whileTap={{ scale: 0.9 }}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setForceCancelEmployee(emp);
+                                  }}
+                                  className="p-1.5 text-amber-400 hover:text-rose-300 hover:bg-rose-500/15 rounded-lg transition-colors"
+                                  title="Registrar falta / cancelamento (entra no ranking de desistências)"
+                                >
+                                  <Ban size={16} />
+                                </motion.button>
+                              )}
                               <motion.button 
                                 whileHover={{ scale: 1.1 }}
                                 whileTap={{ scale: 0.9 }}
@@ -2965,6 +2982,42 @@ export default function CalendarView({
                       </div>
                     )}
                   </div>
+
+                  {(() => {
+                    const cancelledOnDay = employees.flatMap(emp =>
+                      (emp.workDays || [])
+                        .filter(d => d.date === selectedDayStr && d.isCancelled && !d.cancellationIgnored)
+                        .map(d => ({ emp, wd: d }))
+                    );
+                    if (cancelledOnDay.length === 0) return null;
+                    return (
+                      <div className="mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-1.5">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                          <Ban size={12} />
+                          <span>Faltas / Cancelamentos neste dia ({cancelledOnDay.length})</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {cancelledOnDay.map(({ emp, wd }, idx) => (
+                            <span
+                              key={`${emp.id}_${wd.id || wd.type}_${idx}`}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-rose-200"
+                              title={wd.cancellationReason || (wd.cancelledByAdmin ? 'Registrado pela administração' : 'Cancelado pelo colaborador')}
+                            >
+                              <span>{emp.artisticName || emp.name}</span>
+                              <span className="text-rose-300/80">
+                                ({wd.type === 'common' ? 'CCSP' : (wd.partyName || 'Festa')})
+                              </span>
+                              {wd.cancellationReason && (
+                                <span className="text-rose-300/70 italic truncate max-w-[140px]">
+                                  · {wd.cancellationReason}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Available List */}
@@ -3359,11 +3412,11 @@ export default function CalendarView({
                     </button>
                   </div>
                 )}
-                {cancellations.map(c => {
+                {cancellations.map((c, idx) => {
                   const isUnread = !c.viewedByAdmins;
                   return (
                     <div 
-                      key={c.id} 
+                      key={`${c.id}_${idx}`} 
                       className={cn(
                         "p-3 rounded-xl border flex flex-col gap-2 transition-all duration-200",
                         isUnread 
@@ -4005,6 +4058,18 @@ export default function CalendarView({
           onUpdateMultipleDayConfigs={onUpdateMultipleDayConfigs}
           isAdmin={isAdmin}
           isReadOnly={isReadOnly}
+        />
+      )}
+
+      {/* Admin Force Cancellation / Absence Modal */}
+      {isAdmin && !isReadOnly && (
+        <AdminForceCancelModal
+          isOpen={!!forceCancelEmployee}
+          onClose={() => setForceCancelEmployee(null)}
+          employee={forceCancelEmployee}
+          selectedDayStr={selectedDayStr}
+          dayConfig={selectedDay ? getDayConfig(selectedDayStr) : undefined}
+          onConfirm={onUpdateDays}
         />
       )}
 

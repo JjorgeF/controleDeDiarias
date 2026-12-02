@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Search, UserPlus, UserMinus, Clock, Copy, ClipboardPaste, Users, Plus, Trash2, PartyPopper, ChevronDown, ChevronUp, Zap, Lock, ShieldCheck, Target, Check, Wrench, Briefcase, Moon, AlertTriangle, Sparkles, DollarSign, Calendar, Sun } from 'lucide-react';
+import { X, Search, UserPlus, UserMinus, Clock, Copy, ClipboardPaste, Users, Plus, Trash2, PartyPopper, ChevronDown, ChevronUp, Zap, Lock, ShieldCheck, Target, Check, Wrench, Briefcase, Moon, AlertTriangle, Sparkles, DollarSign, Calendar, Sun, Ban } from 'lucide-react';
 import { Employee, WorkDay, DayType, DayConfig, PartyConfig, SpecialPayMode } from '../types';
 import { format, isSunday, parseISO, addMonths, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -7,6 +7,7 @@ import { cn, formatCurrency, checkShiftsOverlap, isReveillonViradaWorkDay, isCol
 import { motion, AnimatePresence } from 'motion/react';
 import ShiftSelector from './ShiftSelector';
 import DayWorkModeEditor from './DayWorkModeEditor';
+import AdminForceCancelModal from './AdminForceCancelModal';
 
 interface DayManagementModalProps {
   isOpen: boolean;
@@ -55,6 +56,7 @@ export default function DayManagementModal({
     targetActivityName: string;
     markedSummary: string;
   } | null>(null);
+  const [forceCancelEmployee, setForceCancelEmployee] = React.useState<Employee | null>(null);
 
   const selectedDayStr = selectedDay ? format(selectedDay, 'yyyy-MM-dd') : '';
   const isNewYearsEve = selectedDayStr.endsWith('-12-31');
@@ -849,9 +851,11 @@ export default function DayManagementModal({
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && selectedDay && (
-        <motion.div 
+    <>
+      <AnimatePresence>
+        {isOpen && selectedDay && (
+          <motion.div 
+            key="day-management-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -2107,6 +2111,19 @@ export default function DayManagementModal({
                                 {dayWorkDays.some(d => d.isOvernight) ? <Moon size={16} /> : dayWorkDays.some(d => d.isCustomPay) ? <DollarSign size={16} /> : <Clock size={16} />}
                               </button>
                             )}
+                            {isAdmin && !isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setForceCancelEmployee(emp);
+                                }}
+                                className="p-1.5 text-amber-400 hover:text-rose-300 hover:bg-rose-500/15 rounded-lg transition-colors"
+                                title="Registrar falta / cancelamento (entra no ranking de desistências)"
+                              >
+                                <Ban size={16} />
+                              </button>
+                            )}
                             <button 
                               onClick={() => removeAllWork(emp)}
                               className="p-1.5 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
@@ -2137,6 +2154,42 @@ export default function DayManagementModal({
                     </div>
                   )}
                 </div>
+
+                {(() => {
+                  const cancelledOnDay = employees.flatMap(emp =>
+                    (emp.workDays || [])
+                      .filter(d => d.date === selectedDayStr && d.isCancelled && !d.cancellationIgnored)
+                      .map(d => ({ emp, wd: d }))
+                  );
+                  if (cancelledOnDay.length === 0) return null;
+                  return (
+                    <div className="mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-1.5">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                        <Ban size={12} />
+                        <span>Faltas / Cancelamentos neste dia ({cancelledOnDay.length})</span>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {cancelledOnDay.map(({ emp, wd }, idx) => (
+                          <span
+                            key={`${emp.id}_${wd.id || wd.type}_${idx}`}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-rose-200"
+                            title={wd.cancellationReason || (wd.cancelledByAdmin ? 'Registrado pela administração' : 'Cancelado pelo colaborador')}
+                          >
+                            <span>{emp.artisticName || emp.name}</span>
+                            <span className="text-rose-300/80">
+                              ({wd.type === 'common' ? 'CCSP' : (wd.partyName || 'Festa')})
+                            </span>
+                            {wd.cancellationReason && (
+                              <span className="text-rose-300/70 italic truncate max-w-[140px]">
+                                · {wd.cancellationReason}
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Available List */}
@@ -2437,7 +2490,8 @@ export default function DayManagementModal({
             </div>
           </motion.div>
         </motion.div>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* Manual Override Confirmation Modal */}
       {manualOverrideTarget && (
@@ -2497,6 +2551,16 @@ export default function DayManagementModal({
           </div>
         </div>
       )}
-    </AnimatePresence>
+
+      {/* Admin Force Cancellation / Absence Modal */}
+      <AdminForceCancelModal
+        isOpen={!!forceCancelEmployee}
+        onClose={() => setForceCancelEmployee(null)}
+        employee={forceCancelEmployee}
+        selectedDayStr={selectedDayStr}
+        dayConfig={dayConfig}
+        onConfirm={onUpdateDays}
+      />
+    </>
   );
 }

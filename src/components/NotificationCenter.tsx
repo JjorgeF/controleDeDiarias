@@ -349,9 +349,9 @@ export default function NotificationCenter({
           {filter === 'sent_history' ? (
             <div className="overflow-y-auto flex-1 divide-y divide-brand-border/40 p-2">
               {customNotificationsDocs.length > 0 ? (
-                customNotificationsDocs.map((item) => (
+                customNotificationsDocs.map((item, idx) => (
                   <div
-                    key={item.id}
+                    key={`${item.id}_${idx}`}
                     className="p-3 rounded-lg border border-brand-border/60 bg-brand-bg/40 my-1 flex flex-col gap-2 transition-all hover:bg-brand-bg/80"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -398,9 +398,9 @@ export default function NotificationCenter({
             <div className="overflow-y-auto flex-1 divide-y divide-brand-border/40 p-1">
               {filteredNotifications.length > 0 ? (
                 <>
-                  {filteredNotifications.slice(0, notificationLimit).map((notif) => (
+                  {filteredNotifications.slice(0, notificationLimit).map((notif, idx) => (
                     <div
-                      key={notif.id}
+                      key={`${notif.id}_${idx}`}
                       className={cn(
                         "p-3 rounded-lg transition-all duration-200 flex flex-col gap-2 my-1",
                         !notif.isRead

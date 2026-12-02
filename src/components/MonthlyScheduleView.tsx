@@ -862,7 +862,7 @@ export default function MonthlyScheduleView({
                                   const isColoniaSlot = isColoniaCcspSlot(p);
                                   return (
                                     <div
-                                      key={p.id || idx}
+                                      key={`${p.id || 'p'}_${idx}`}
                                       className={cn(
                                         "flex items-center justify-between text-[10px] font-extrabold px-2.5 py-1 rounded-lg border",
                                         isColoniaSlot
@@ -965,7 +965,7 @@ export default function MonthlyScheduleView({
                               const isCol = isColoniaCcspSlot(p);
                               return (
                                 <span
-                                  key={p.id || idx}
+                                  key={`${p.id || 'p'}_${idx}`}
                                   className={cn(
                                     "text-[10px] font-black px-2 py-0.5 rounded-md border inline-flex items-center gap-1",
                                     isCol
@@ -1139,7 +1139,7 @@ export default function MonthlyScheduleView({
                     const isCol = isColoniaCcspSlot(p);
                     return (
                       <div
-                        key={p.id || idx}
+                        key={`${p.id || 'p'}_${idx}`}
                         className={cn(
                           "flex items-center justify-between text-xs p-2 rounded-xl border",
                           isCol
