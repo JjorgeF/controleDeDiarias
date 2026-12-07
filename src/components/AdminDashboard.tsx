@@ -43,6 +43,7 @@ import { format, parseISO, formatDistanceToNow, addMonths, subMonths } from 'dat
 import { ptBR } from 'date-fns/locale';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import { exportConferenceExcel, getAvailableConferenceYears } from '../utils/exportConferenceExcel';
 
 interface AdminDashboardProps {
   employees: Employee[];
@@ -70,6 +71,30 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [conferenceYear, setConferenceYear] = useState<string>('all');
+  const [conferenceExportFeedback, setConferenceExportFeedback] = useState<string | null>(null);
+
+  const availableConferenceYears = useMemo(
+    () => getAvailableConferenceYears(employees, dayConfigs),
+    [employees, dayConfigs]
+  );
+
+  const handleExportConferenceExcel = (yearOverride?: string) => {
+    try {
+      const targetYear = yearOverride ?? conferenceYear;
+      const result = exportConferenceExcel({
+        employees,
+        dayConfigs,
+        yearFilter: targetYear
+      });
+      const label = targetYear === 'all' ? 'Geral (Desde o Início)' : `Ano ${targetYear}`;
+      setConferenceExportFeedback(`Excel "${label}" baixado (${result.totalAvailabilities} disps · ${result.totalWorkDays} escalas)`);
+      setTimeout(() => setConferenceExportFeedback(null), 5000);
+    } catch (err: any) {
+      console.error("Erro ao exportar conferência Excel:", err);
+      setBackupMsg({ type: 'error', text: "Erro ao gerar Excel de conferência: " + (err.message || String(err)) });
+    }
+  };
 
   const handleExportJSON = async () => {
     setIsExporting(true);
@@ -718,8 +743,39 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
                   <span>Reverter Cancelamento</span>
                 </button>
               )}
+
+              {/* Exportação Excel para Conferência Anual / Geral */}
+              <div className="flex items-center gap-1.5 bg-brand-bg/70 p-1 rounded-xl border border-emerald-500/30 shadow-inner">
+                <select
+                  value={conferenceYear}
+                  onChange={(e) => setConferenceYear(e.target.value)}
+                  aria-label="Período da conferência em Excel"
+                  className="bg-transparent text-[11px] font-bold text-brand-text px-2 py-1 focus:outline-none cursor-pointer"
+                >
+                  <option value="all" className="bg-brand-card text-brand-text">Desde o Início</option>
+                  {availableConferenceYears.map(yr => (
+                    <option key={yr} value={yr} className="bg-brand-card text-brand-text">Ano {yr}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleExportConferenceExcel()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-lg transition-all shadow-sm cursor-pointer shrink-0 active:scale-95"
+                  title="Baixar planilha Excel multi-abas para conferir disponibilidades e escalas"
+                >
+                  <FileSpreadsheet size={13} />
+                  <span>Conferir Excel</span>
+                </button>
+              </div>
             </div>
           </div>
+
+          {conferenceExportFeedback && (
+            <div className="mb-4 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center gap-2 animate-in fade-in duration-200">
+              <Check size={14} className="shrink-0" />
+              <span>{conferenceExportFeedback}</span>
+            </div>
+          )}
 
           {/* Ranking list */}
           <div className="space-y-6">
@@ -1236,25 +1292,38 @@ export default function AdminDashboard({ employees, currentMonth, setCurrentMont
             </button>
           </div>
 
-          {/* Download CSV Report */}
+          {/* Download Excel / CSV Reports */}
           <div className="bg-brand-bg/50 border border-brand-border/80 rounded-xl p-4 flex flex-col justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-blue-400 font-bold text-sm">
                 <FileSpreadsheet size={18} />
-                <span>Relatório para Excel (CSV)</span>
+                <span>Planilhas Excel (Conferência & Equipe)</span>
               </div>
               <p className="text-[11px] text-brand-muted">
-                Gera uma planilha física para visualização em Excel ou Google Planilhas com a lista de funcionários e diárias.
+                Exporte a conferência completa de disponibilidades e escalas (.xlsx) desde o início ou por ano, ou a lista simples da equipe (.csv).
               </p>
             </div>
 
-            <button
-              onClick={handleExportCSV}
-              className="w-full bg-blue-500 hover:bg-blue-600 text-brand-bg font-bold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-            >
-              <Download size={14} />
-              <span>Exportar Planilha CSV</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleExportConferenceExcel()}
+                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              >
+                <FileSpreadsheet size={14} />
+                <span>
+                  Conferência Excel ({conferenceYear === 'all' ? 'Desde o Início' : `Ano ${conferenceYear}`})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="w-full bg-blue-500 hover:bg-blue-600 text-brand-bg font-bold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              >
+                <Download size={14} />
+                <span>Exportar Equipe e Diárias (CSV)</span>
+              </button>
+            </div>
           </div>
 
           {/* Import/Restore Backup */}
