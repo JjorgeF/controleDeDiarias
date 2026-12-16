@@ -518,6 +518,23 @@ export default function DayManagementModal({
     return nameA.localeCompare(nameB, 'pt-BR', { sensitivity: 'base' });
   };
 
+  const normalizeSearch = (val: string) =>
+    val
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const normalizedQuery = normalizeSearch(searchQuery);
+  const hasActiveSearch = normalizedQuery.length > 0;
+
+  const matchesSearch = (emp: Employee) => {
+    if (!normalizedQuery) return true;
+    const nameMatch = normalizeSearch(emp.name || '').includes(normalizedQuery);
+    const artisticMatch = emp.artisticName ? normalizeSearch(emp.artisticName).includes(normalizedQuery) : false;
+    return nameMatch || artisticMatch;
+  };
+
   const employeesWorking = React.useMemo(() => {
     if (!selectedDayStr) return [];
     return employees
@@ -525,15 +542,19 @@ export default function DayManagementModal({
       .sort(sortByName);
   }, [employees, selectedDayStr]);
 
+  const filteredWorking = React.useMemo(() => {
+    if (!normalizedQuery) return employeesWorking;
+    return employeesWorking.filter(matchesSearch);
+  }, [employeesWorking, normalizedQuery]);
+
   const filteredAvailable = React.useMemo(() => {
     if (!selectedDayStr) return [];
-    return employees.filter(emp => 
+    return employees.filter(emp =>
       emp.status !== 'inactive' &&
       !emp.workDays.some(d => d.date === selectedDayStr && !d.isCancelled) &&
-      (emp.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-       (emp.artisticName && emp.artisticName.toLowerCase().includes(searchQuery.toLowerCase())))
+      matchesSearch(emp)
     );
-  }, [employees, selectedDayStr, searchQuery]);
+  }, [employees, selectedDayStr, normalizedQuery]);
 
   const availableMarked = React.useMemo(() => {
     return filteredAvailable
@@ -1825,17 +1846,19 @@ export default function DayManagementModal({
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 md:space-y-8 pb-44">
+            <div className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-6 md:gap-8 pb-44">
               {/* Working List */}
-              <div>
+              <div className={cn(hasActiveSearch ? "order-2" : "order-1")}>
                 <div className="flex items-center justify-between mb-4">
                   <h4 className="text-xs font-black text-gray-500 uppercase tracking-[0.2em] flex items-center gap-2">
-                    <span className="w-2 h-2 bg-brand-primary rounded-full animate-pulse"></span>
-                    Escalados para este dia ({employeesWorking.length})
+                    <span className="w-2 h-2 bg-brand-primary rounded-full"></span>
+                    {hasActiveSearch
+                      ? `Já escalados para este dia (${filteredWorking.length} de ${employeesWorking.length})`
+                      : `Escalados para este dia (${employeesWorking.length})`}
                   </h4>
                 </div>
                 <div className="grid grid-cols-1 gap-2">
-                  {employeesWorking.map(emp => {
+                  {filteredWorking.map(emp => {
                     const dayWorkDays = emp.workDays.filter(d => d.date === selectedDayStr && !d.isCancelled);
                     const hasCommon = dayWorkDays.some(d => d.type === 'common');
                     const commonWorkDay = dayWorkDays.find(d => d.type === 'common');
@@ -2148,9 +2171,11 @@ export default function DayManagementModal({
                     );
                   })}
 
-                  {employeesWorking.length === 0 && (
+                  {filteredWorking.length === 0 && (
                     <div className="text-center py-8 border-2 border-dashed border-brand-border rounded-2xl bg-brand-bg/5">
-                      <p className="text-sm text-gray-500 font-medium italic">Ninguém escalado para este dia.</p>
+                      <p className="text-sm text-gray-500 font-medium italic">
+                        {hasActiveSearch ? 'Nenhum escalado encontrado para essa busca.' : 'Ninguém escalado para este dia.'}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -2192,225 +2217,90 @@ export default function DayManagementModal({
                 })()}
               </div>
 
-              {/* Available List */}
-              {(searchQuery || employeesWorking.length < 10) && (
-                <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
-                  {/* Explicitly Available */}
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <h4 className="text-xs font-black text-emerald-400 uppercase tracking-[0.2em] flex items-center gap-2">
-                        <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                        Disponíveis para este dia ({availableMarked.length})
-                      </h4>
-                      {(() => {
-                        const extraCount = availableMarked.filter(emp => {
-                          const lockedKeys = dayConfig.extraordinaryLockedAvailabilities?.[emp.id] || [];
-                          const hasLockedMap = !!dayConfig.extraordinaryLockedAvailabilities;
-                          const empAvails = (emp.availabilities || []).filter(a => a === selectedDayStr || a.startsWith(`${selectedDayStr}_`));
-                          return empAvails.length > 0 && (hasLockedMap ? empAvails.some(a => !lockedKeys.includes(a)) : (!!dayConfig.isExtraordinaryOpen));
-                        }).length;
+              {/* Available & Force-Assign Lists */}
+              <div className={cn("space-y-6 animate-in fade-in slide-in-from-bottom-4", hasActiveSearch ? "order-1" : "order-2")}>
+                {/* Inline Quick Filter */}
+                <div className="relative flex items-center">
+                  <Search className="absolute left-3 text-gray-400 shrink-0" size={14} />
+                  <input
+                    type="text"
+                    placeholder="Filtrar ou buscar colaborador para escalar (inclusive sem disponibilidade)..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-brand-bg/70 border border-brand-border rounded-xl py-2 pl-9 pr-9 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-brand-primary transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 text-gray-400 hover:text-white text-xs font-bold p-1"
+                      title="Limpar busca"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
 
-                        if (extraCount === 0) return null;
-                        return (
-                          <span className="text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm animate-pulse">
-                            <Zap size={11} className="fill-amber-400 text-amber-400" />
-                            {extraCount} na Abertura Extra
-                          </span>
-                        );
-                      })()}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {availableMarked.map(emp => {
-                        const isDispCommon = (dayConfig.isCommon !== false) && 
-                          (emp.availabilities?.includes(selectedDayStr) || emp.availabilities?.includes(`${selectedDayStr}_common`));
-
-                        const isDispPartyGeneral = emp.availabilities?.includes(`${selectedDayStr}_party`);
-
-                        const hasSpecificPartyAvail = (partyId: string) => {
-                          return isDispPartyGeneral || emp.availabilities?.includes(`${selectedDayStr}_party_${partyId}`);
-                        };
-
-                        const hasAnyPartyAvail = isDispPartyGeneral || emp.availabilities?.some(a => a.startsWith(`${selectedDayStr}_party`));
-
-                        const activePartyButtons = normalizedParties.filter(party => hasSpecificPartyAvail(party.id));
-
+                {/* Explicitly Available */}
+                <div>
+                  <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                    <h4 className="text-xs font-black text-emerald-400 uppercase tracking-[0.2em] flex items-center gap-2">
+                      Disponíveis para este dia ({availableMarked.length})
+                    </h4>
+                    {(() => {
+                      const extraCount = availableMarked.filter(emp => {
                         const lockedKeys = dayConfig.extraordinaryLockedAvailabilities?.[emp.id] || [];
                         const hasLockedMap = !!dayConfig.extraordinaryLockedAvailabilities;
                         const empAvails = (emp.availabilities || []).filter(a => a === selectedDayStr || a.startsWith(`${selectedDayStr}_`));
-                        const isExtraAvail = empAvails.length > 0 && (
-                          hasLockedMap ? empAvails.some(a => !lockedKeys.includes(a)) : (!!dayConfig.isExtraordinaryOpen)
-                        );
+                        return empAvails.length > 0 && (hasLockedMap ? empAvails.some(a => !lockedKeys.includes(a)) : (!!dayConfig.isExtraordinaryOpen));
+                      }).length;
 
-                        return (
-                          <div 
-                            key={emp.id} 
-                            className={cn(
-                              "flex items-center justify-between p-2.5 rounded-xl gap-2 transition-all",
-                              isExtraAvail 
-                                ? "bg-amber-950/40 border-2 border-amber-500/60 shadow-md" 
-                                : "bg-emerald-950/20 border border-emerald-500/30 hover:border-emerald-500/50"
-                            )}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <div className={cn(
-                                "w-7 h-7 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold border shadow-sm",
-                                isExtraAvail 
-                                  ? "bg-amber-500/20 text-amber-300 border-amber-500/50" 
-                                  : "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                              )}>
-                                {emp.photoUrl ? (
-                                  <img src={emp.photoUrl} alt={emp.name} className="w-full h-full object-cover" />
-                                ) : (
-                                  <span>{(emp.artisticName || emp.name).substring(0, 2).toUpperCase()}</span>
-                                )}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-white truncate">{emp.artisticName || emp.name}</p>
-                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                  <span className="text-[10px] text-emerald-400 font-bold uppercase truncate">{emp.level}</span>
-                                  {isExtraAvail && (
-                                    <span className="text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0 whitespace-nowrap shadow-xs" title="Disponibilidade enviada durante Abertura Extra">
-                                      <Zap size={10} className="fill-amber-400 text-amber-400 shrink-0" />
-                                      Extra
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            
-                            <div className="flex flex-wrap items-center gap-1 shrink-0">
-                              {/* CCSP Button */}
-                              {dayConfig.isCommon !== false && (
-                                isDispCommon ? (
-                                  <button 
-                                    onClick={() => handleAssignClick(emp, 'common')}
-                                    className="text-[10px] font-black bg-brand-primary/10 hover:bg-brand-primary text-brand-primary hover:text-brand-bg px-2 py-1 rounded-lg border border-brand-primary/30 transition-all flex items-center gap-1 uppercase active:scale-95 shadow-xs"
-                                    title="Escalar para CCSP (Optado pelo recreador)"
-                                  >
-                                    <UserPlus size={12} />
-                                    CCSP
-                                  </button>
-                                ) : (
-                                  <button 
-                                    onClick={() => handleAssignClick(emp, 'common')}
-                                    className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-primary/15 text-slate-400 hover:text-brand-primary px-2 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-primary/40 transition-all flex items-center gap-1 uppercase active:scale-95"
-                                    title="Escalar para CCSP (Escala manual pela gestão - não optado originalmente)"
-                                  >
-                                    <UserPlus size={12} className="opacity-70" />
-                                    + CCSP
-                                  </button>
-                                )
-                              )}
-
-                              {/* Party Buttons */}
-                              {normalizedParties.length > 0 ? (
-                                normalizedParties.map((party, pIdx) => {
-                                  const isChosen = hasSpecificPartyAvail(party.id);
-                                  const isCoord = isSlotCoord(party);
-                                  const isOffice = isSlotOffice(party);
-                                  const isJanitor = isSlotJanitor(party);
-                                  const isColonia = isSlotColonia(party);
-                                  const isSpecial = isSlotSpecial(party);
-
-                                  if (isChosen) {
-                                    return (
-                                      <button 
-                                        key={`${party.id || 'party'}_${pIdx}`}
-                                        onClick={() => handleAssignClick(emp, 'party', party)}
-                                        className={cn(
-                                          "text-[10px] font-black px-2 py-1 rounded-lg transition-all flex items-center gap-1 uppercase max-w-[140px] truncate border shadow-xs active:scale-95",
-                                          isColonia
-                                            ? "bg-teal-500/20 hover:bg-teal-400 text-teal-200 hover:text-slate-950 border-teal-400/55"
-                                            : isSpecial
-                                              ? "bg-amber-500/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border-amber-400/50"
-                                              : isOffice
-                                                ? "bg-blue-500/20 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/40"
-                                                : isJanitor
-                                                  ? "bg-zinc-500/20 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/40"
-                                                  : isCoord
-                                                    ? "bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/40"
-                                                    : "bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white border-brand-party/30"
-                                        )}
-                                        title={`Escalar para ${party.name} (Optado pelo recreador)`}
-                                      >
-                                        {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0" /> : <UserPlus size={12} className="shrink-0" />}
-                                        <span className="truncate">{party.name}</span>
-                                      </button>
-                                    );
-                                  }
-
-                                  return (
-                                    <button 
-                                      key={`${party.id || 'party'}_${pIdx}`}
-                                      onClick={() => handleAssignClick(emp, 'party', party)}
-                                      className={cn(
-                                        "text-[10px] font-bold bg-slate-800/60 px-2 py-1 rounded-lg border border-dashed border-slate-600 transition-all flex items-center gap-1 uppercase max-w-[140px] truncate active:scale-95",
-                                        isColonia
-                                          ? "hover:bg-teal-500/15 text-slate-400 hover:text-teal-300 hover:border-teal-400/50"
-                                          : isSpecial
-                                            ? "hover:bg-amber-500/15 text-slate-400 hover:text-amber-300 hover:border-amber-400/50"
-                                            : isOffice
-                                              ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
-                                              : isJanitor
-                                                ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
-                                                : isCoord
-                                                  ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
-                                                  : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
-                                      )}
-                                      title={`Escalar para ${party.name} (Escala manual pela gestão - não optado originalmente)`}
-                                    >
-                                      {isColonia ? <Sun size={12} className="shrink-0 text-amber-300 opacity-80" /> : isSpecial ? <Sparkles size={12} className="shrink-0 opacity-70" /> : isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
-                                      <span className="truncate">+ {party.name}</span>
-                                    </button>
-                                  );
-                                })
-                              ) : (
-                                dayConfig.isParty && (
-                                  hasAnyPartyAvail ? (
-                                    <button 
-                                      onClick={() => handleAssignClick(emp, 'party', { id: 'default_party', name: 'Festa' })}
-                                      className="text-[10px] font-black bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white px-2 py-1 rounded-lg border border-brand-party/30 transition-all flex items-center gap-1 uppercase active:scale-95 shadow-xs"
-                                      title="Escalar para Festa (Optado pelo recreador)"
-                                    >
-                                      <UserPlus size={12} />
-                                      Festa
-                                    </button>
-                                  ) : (
-                                    <button 
-                                      onClick={() => handleAssignClick(emp, 'party', { id: 'default_party', name: 'Festa' })}
-                                      className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-party/15 text-slate-400 hover:text-brand-party px-2 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-party/40 transition-all flex items-center gap-1 uppercase active:scale-95"
-                                      title="Escalar para Festa (Escala manual pela gestão - não optado originalmente)"
-                                    >
-                                      <UserPlus size={12} className="opacity-70" />
-                                      + Festa
-                                    </button>
-                                  )
-                                )
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {availableMarked.length === 0 && (
-                        <p className="text-xs text-gray-500 italic py-2 col-span-full">Ninguém sinalizou disponibilidade para este dia.</p>
-                      )}
-                    </div>
+                      if (extraCount === 0) return null;
+                      return (
+                        <span className="text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm">
+                          <Zap size={11} className="fill-amber-400 text-amber-400" />
+                          {extraCount} na Abertura Extra
+                        </span>
+                      );
+                    })()}
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {availableMarked.map(emp => {
+                      const isDispCommon = (dayConfig.isCommon !== false) && 
+                        (emp.availabilities?.includes(selectedDayStr) || emp.availabilities?.includes(`${selectedDayStr}_common`));
 
-                  {/* Other Recreadores */}
-                  <div>
-                    <h4 className="text-xs font-black text-gray-500 uppercase tracking-[0.2em] mb-3">
-                      Outros Recreadores ({availableOthers.length})
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {availableOthers.map(emp => (
+                      const isDispPartyGeneral = emp.availabilities?.includes(`${selectedDayStr}_party`);
+
+                      const hasSpecificPartyAvail = (partyId: string) => {
+                        return isDispPartyGeneral || emp.availabilities?.includes(`${selectedDayStr}_party_${partyId}`);
+                      };
+
+                      const hasAnyPartyAvail = isDispPartyGeneral || emp.availabilities?.some(a => a.startsWith(`${selectedDayStr}_party`));
+
+                      const lockedKeys = dayConfig.extraordinaryLockedAvailabilities?.[emp.id] || [];
+                      const hasLockedMap = !!dayConfig.extraordinaryLockedAvailabilities;
+                      const empAvails = (emp.availabilities || []).filter(a => a === selectedDayStr || a.startsWith(`${selectedDayStr}_`));
+                      const isExtraAvail = empAvails.length > 0 && (
+                        hasLockedMap ? empAvails.some(a => !lockedKeys.includes(a)) : (!!dayConfig.isExtraordinaryOpen)
+                      );
+
+                      return (
                         <div 
                           key={emp.id} 
-                          className="flex items-center justify-between bg-brand-bg/40 border border-brand-border p-2.5 rounded-xl gap-2 transition-all hover:border-brand-primary/20"
+                          className={cn(
+                            "flex flex-col justify-between p-3 rounded-xl gap-2.5 transition-all overflow-hidden",
+                            isExtraAvail 
+                              ? "bg-amber-950/40 border-2 border-amber-500/60 shadow-md" 
+                              : "bg-emerald-950/20 border border-emerald-500/30 hover:border-emerald-500/50"
+                          )}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="w-7 h-7 rounded-full bg-brand-bg shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold text-gray-400 border border-brand-border shadow-sm">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={cn(
+                              "w-8 h-8 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold border shadow-sm",
+                              isExtraAvail 
+                                ? "bg-amber-500/20 text-amber-300 border-amber-500/50" 
+                                : "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                            )}>
                               {emp.photoUrl ? (
                                 <img src={emp.photoUrl} alt={emp.name} className="w-full h-full object-cover" />
                               ) : (
@@ -2419,22 +2309,185 @@ export default function DayManagementModal({
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-bold text-white truncate">{emp.artisticName || emp.name}</p>
-                              <p className="text-[10px] text-gray-400 font-bold uppercase truncate">{emp.level}</p>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                <span className="text-[10px] text-emerald-400 font-bold uppercase truncate">{emp.level}</span>
+                                {isExtraAvail && (
+                                  <span className="text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0 whitespace-nowrap shadow-xs" title="Disponibilidade enviada durante Abertura Extra">
+                                    <Zap size={10} className="fill-amber-400 text-amber-400 shrink-0" />
+                                    Extra
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                           
-                          <div className="flex flex-wrap items-center gap-1 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 w-full min-w-0">
+                            {/* CCSP Button */}
                             {dayConfig.isCommon !== false && (
-                              <button 
-                                onClick={() => handleAssignClick(emp, 'common')}
-                                className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-primary/10 hover:border-brand-primary hover:text-brand-primary text-gray-400 px-2 py-1 rounded-lg transition-all flex items-center gap-1 uppercase"
-                              >
-                                <UserPlus size={12} />
-                                CCSP
-                              </button>
+                              isDispCommon ? (
+                                <button 
+                                  onClick={() => handleAssignClick(emp, 'common')}
+                                  className="text-[10px] font-black bg-brand-primary/10 hover:bg-brand-primary text-brand-primary hover:text-brand-bg px-2.5 py-1 rounded-lg border border-brand-primary/30 transition-all flex items-center gap-1 uppercase active:scale-95 shadow-xs shrink-0"
+                                  title="Escalar para CCSP (Optado pelo recreador)"
+                                >
+                                  <UserPlus size={12} />
+                                  CCSP
+                                </button>
+                              ) : (
+                                <button 
+                                  onClick={() => handleAssignClick(emp, 'common')}
+                                  className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-primary/15 text-slate-400 hover:text-brand-primary px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-primary/40 transition-all flex items-center gap-1 uppercase active:scale-95 shrink-0"
+                                  title="Escalar para CCSP (Escala manual pela gestão - não optado originalmente)"
+                                >
+                                  <UserPlus size={12} className="opacity-70" />
+                                  + CCSP
+                                </button>
+                              )
                             )}
 
-                            {normalizedParties.map((party, pIdx) => {
+                            {/* Party Buttons */}
+                            {normalizedParties.length > 0 ? (
+                              normalizedParties.map((party, pIdx) => {
+                                const isChosen = hasSpecificPartyAvail(party.id);
+                                const isCoord = isSlotCoord(party);
+                                const isOffice = isSlotOffice(party);
+                                const isJanitor = isSlotJanitor(party);
+                                const isColonia = isSlotColonia(party);
+                                const isSpecial = isSlotSpecial(party);
+
+                                if (isChosen) {
+                                  return (
+                                    <button 
+                                      key={`${party.id || 'party'}_${pIdx}`}
+                                      onClick={() => handleAssignClick(emp, 'party', party)}
+                                      className={cn(
+                                        "text-[10px] font-black px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 uppercase max-w-full truncate border shadow-xs active:scale-95",
+                                        isColonia
+                                          ? "bg-teal-500/20 hover:bg-teal-400 text-teal-200 hover:text-slate-950 border-teal-400/55"
+                                          : isSpecial
+                                            ? "bg-amber-500/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border-amber-400/50"
+                                            : isOffice
+                                              ? "bg-blue-500/20 hover:bg-blue-500 text-blue-300 hover:text-white border-blue-500/40"
+                                              : isJanitor
+                                                ? "bg-zinc-500/20 hover:bg-zinc-500 text-zinc-300 hover:text-white border-zinc-500/40"
+                                                : isCoord
+                                                  ? "bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border-cyan-500/40"
+                                                  : "bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white border-brand-party/30"
+                                      )}
+                                      title={`Escalar para ${party.name} (Optado pelo recreador)`}
+                                    >
+                                      {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0" /> : isOffice ? <Briefcase size={12} className="shrink-0" /> : isJanitor ? <Wrench size={12} className="shrink-0" /> : isCoord ? <ShieldCheck size={12} className="shrink-0" /> : <UserPlus size={12} className="shrink-0" />}
+                                      <span className="truncate">{party.name}</span>
+                                    </button>
+                                  );
+                                }
+
+                                return (
+                                  <button 
+                                    key={`${party.id || 'party'}_${pIdx}`}
+                                    onClick={() => handleAssignClick(emp, 'party', party)}
+                                    className={cn(
+                                      "text-[10px] font-bold bg-slate-800/60 px-2.5 py-1 rounded-lg border border-dashed border-slate-600 transition-all flex items-center gap-1 uppercase max-w-full truncate active:scale-95",
+                                      isColonia
+                                        ? "hover:bg-teal-500/15 text-slate-400 hover:text-teal-300 hover:border-teal-400/50"
+                                        : isSpecial
+                                          ? "hover:bg-amber-500/15 text-slate-400 hover:text-amber-300 hover:border-amber-400/50"
+                                          : isOffice
+                                            ? "hover:bg-blue-500/15 text-slate-400 hover:text-blue-300 hover:border-blue-400/50"
+                                            : isJanitor
+                                              ? "hover:bg-zinc-500/15 text-slate-400 hover:text-zinc-300 hover:border-zinc-400/50"
+                                              : isCoord
+                                                ? "hover:bg-cyan-500/15 text-slate-400 hover:text-cyan-300 hover:border-cyan-400/50"
+                                                : "hover:bg-brand-party/15 text-slate-400 hover:text-brand-party hover:border-brand-party/40"
+                                    )}
+                                    title={`Escalar para ${party.name} (Escala manual pela gestão - não optado originalmente)`}
+                                  >
+                                    {isColonia ? <Sun size={12} className="shrink-0 text-amber-300 opacity-80" /> : isSpecial ? <Sparkles size={12} className="shrink-0 opacity-70" /> : isOffice ? <Briefcase size={12} className="shrink-0 opacity-70" /> : isJanitor ? <Wrench size={12} className="shrink-0 opacity-70" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 opacity-70" /> : <UserPlus size={12} className="shrink-0 opacity-70" />}
+                                    <span className="truncate">+ {party.name}</span>
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              dayConfig.isParty && (
+                                hasAnyPartyAvail ? (
+                                  <button 
+                                    onClick={() => handleAssignClick(emp, 'party', { id: 'default_party', name: 'Festa' })}
+                                    className="text-[10px] font-black bg-brand-party/10 hover:bg-brand-party text-brand-party hover:text-white px-2.5 py-1 rounded-lg border border-brand-party/30 transition-all flex items-center gap-1 uppercase active:scale-95 shadow-xs shrink-0"
+                                    title="Escalar para Festa (Optado pelo recreador)"
+                                  >
+                                    <UserPlus size={12} />
+                                    Festa
+                                  </button>
+                                ) : (
+                                  <button 
+                                    onClick={() => handleAssignClick(emp, 'party', { id: 'default_party', name: 'Festa' })}
+                                    className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-party/15 text-slate-400 hover:text-brand-party px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-party/40 transition-all flex items-center gap-1 uppercase active:scale-95 shrink-0"
+                                    title="Escalar para Festa (Escala manual pela gestão - não optado originalmente)"
+                                  >
+                                    <UserPlus size={12} className="opacity-70" />
+                                    + Festa
+                                  </button>
+                                )
+                              )
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {availableMarked.length === 0 && (
+                      <p className="text-xs text-gray-500 italic py-2 col-span-full">
+                        {hasActiveSearch
+                          ? 'Nenhum disponível sinalizado encontrado para essa busca.'
+                          : 'Ninguém sinalizou disponibilidade para este dia.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Other Recreadores */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h4 className="text-xs font-black text-gray-400 uppercase tracking-[0.2em]">
+                      Outros Recreadores ({availableOthers.length})
+                    </h4>
+                    <span className="text-[10px] text-gray-500 font-medium">
+                      Escala forçada / sem disponibilidade prévia
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {availableOthers.map(emp => (
+                      <div 
+                        key={emp.id} 
+                        className="flex flex-col justify-between bg-brand-bg/40 border border-brand-border p-3 rounded-xl gap-2.5 transition-all hover:border-brand-primary/20 overflow-hidden"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full bg-brand-bg shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold text-gray-400 border border-brand-border shadow-sm">
+                            {emp.photoUrl ? (
+                              <img src={emp.photoUrl} alt={emp.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <span>{(emp.artisticName || emp.name).substring(0, 2).toUpperCase()}</span>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-white truncate">{emp.artisticName || emp.name}</p>
+                            <p className="text-[10px] text-gray-400 font-bold uppercase truncate">{emp.level}</p>
+                          </div>
+                        </div>
+                        
+                        <div className="flex flex-wrap items-center gap-1.5 w-full min-w-0">
+                          {dayConfig.isCommon !== false && (
+                            <button 
+                              onClick={() => handleAssignClick(emp, 'common')}
+                              className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-primary/10 hover:border-brand-primary hover:text-brand-primary text-gray-300 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 uppercase shrink-0"
+                            >
+                              <UserPlus size={12} />
+                              CCSP
+                            </button>
+                          )}
+
+                          {normalizedParties.length > 0 ? (
+                            normalizedParties.map((party, pIdx) => {
                               const isCoord = isSlotCoord(party);
                               const isOffice = isSlotOffice(party);
                               const isJanitor = isSlotJanitor(party);
@@ -2446,7 +2499,7 @@ export default function DayManagementModal({
                                   key={`${party.id || 'party'}_${pIdx}`}
                                   onClick={() => handleAssignClick(emp, 'party', party)}
                                   className={cn(
-                                    "text-[10px] font-black bg-brand-bg border rounded-lg px-2 py-1 transition-all flex items-center gap-1 uppercase max-w-[140px] truncate",
+                                    "text-[10px] font-black bg-brand-bg border rounded-lg px-2.5 py-1 transition-all flex items-center gap-1 uppercase max-w-full truncate",
                                     isColonia
                                       ? "border-teal-400/50 text-teal-200 hover:bg-teal-500/20 hover:border-teal-300 hover:text-teal-100"
                                       : isSpecial
@@ -2457,26 +2510,38 @@ export default function DayManagementModal({
                                             ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
                                             : isCoord
                                               ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
-                                              : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
+                                              : "border-brand-border text-gray-300 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
                                   )}
                                   title={`Escalar para ${party.name}`}
                                 >
-                                  {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0 text-blue-300" /> : isJanitor ? <Wrench size={12} className="shrink-0 text-zinc-300" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} />}
+                                  {isColonia ? <Sun size={12} className="shrink-0 text-amber-300" /> : isSpecial ? <Sparkles size={12} className="shrink-0 text-amber-300" /> : isOffice ? <Briefcase size={12} className="shrink-0 text-blue-300" /> : isJanitor ? <Wrench size={12} className="shrink-0 text-zinc-300" /> : isCoord ? <ShieldCheck size={12} className="shrink-0 text-cyan-300" /> : <UserPlus size={12} className="shrink-0" />}
                                   <span className="truncate">{party.name}</span>
                                 </button>
                               );
-                            })}
-                          </div>
+                            })
+                          ) : (
+                            dayConfig.isParty && (
+                              <button
+                                onClick={() => handleAssignClick(emp, 'party', { id: 'default_party', name: 'Festa' })}
+                                className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party text-gray-300 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 uppercase shrink-0"
+                              >
+                                <UserPlus size={12} />
+                                Festa
+                              </button>
+                            )
+                          )}
                         </div>
-                      ))}
+                      </div>
+                    ))}
 
-                      {availableOthers.length === 0 && searchQuery && (
-                        <p className="text-xs text-gray-500 italic py-2 col-span-full">Nenhum outro recreador encontrado.</p>
-                      )}
-                    </div>
+                    {availableOthers.length === 0 && (
+                      <p className="text-xs text-gray-500 italic py-2 col-span-full">
+                        {hasActiveSearch ? 'Nenhum outro recreador encontrado.' : 'Todos os colaboradores já estão escalados ou sinalizados neste dia.'}
+                      </p>
+                    )}
                   </div>
                 </div>
-              )}
+              </div>
             </div>
             
             {/* Footer */}
