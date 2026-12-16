@@ -507,6 +507,7 @@ export default function CalendarView({
     };
   }, []);
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [isOthersExpanded, setIsOthersExpanded] = React.useState(true);
   const [expandedEmployeeId, setExpandedEmployeeId] = React.useState<string | null>(null);
   const [copiedTeam, setCopiedTeam] = React.useState<string[] | null>(null);
   const [isDayModalOpen, setIsDayModalOpen] = React.useState(false);
@@ -645,18 +646,28 @@ export default function CalendarView({
       });
   }, [employees, selectedDayStr]);
 
+  const normalizeSearch = (val: string) =>
+    val
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const normalizedQuery = normalizeSearch(searchQuery);
+
   const { availablesMarked, availablesOthers } = React.useMemo(() => {
     const config = getDayConfig(selectedDayStr);
     const marked: Employee[] = [];
     const others: Employee[] = [];
     
     employees.forEach(emp => {
+      if (emp.status === 'inactive') return;
       const isWorking = emp.workDays.some(d => d.date === selectedDayStr && !d.isCancelled);
       if (isWorking) return;
       
-      const matchesQuery = !searchQuery || 
-        emp.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        (emp.artisticName && emp.artisticName.toLowerCase().includes(searchQuery.toLowerCase()));
+      const matchesQuery = !normalizedQuery || 
+        normalizeSearch(emp.name || '').includes(normalizedQuery) || 
+        (emp.artisticName && normalizeSearch(emp.artisticName).includes(normalizedQuery));
         
       if (!matchesQuery) return;
       
@@ -682,7 +693,7 @@ export default function CalendarView({
       availablesMarked: marked.sort(sortByName), 
       availablesOthers: others.sort(sortByName) 
     };
-  }, [employees, selectedDayStr, searchQuery, dayConfigs]);
+  }, [employees, selectedDayStr, normalizedQuery, dayConfigs]);
 
   const toggleWorkDayType = (employee: Employee, date: Date, type: 'common' | 'party', party?: PartyConfig, isManualAssignment?: boolean) => {
     const dateStr = format(date, 'yyyy-MM-dd');
@@ -2723,8 +2734,18 @@ export default function CalendarView({
                     placeholder="Buscar recreador para adicionar..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-brand-bg border border-brand-border rounded-lg py-2 pl-9 pr-4 text-sm focus:outline-none focus:border-brand-primary text-brand-text transition-colors"
+                    className="w-full bg-brand-bg border border-brand-border rounded-lg py-2 pl-9 pr-9 text-sm focus:outline-none focus:border-brand-primary text-brand-text transition-colors"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-brand-muted hover:text-brand-text text-xs font-bold p-1"
+                      title="Limpar busca"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3025,10 +3046,9 @@ export default function CalendarView({
                   {/* Recreadores Disponíveis Sinalizados */}
                   <div>
                     <h4 className="text-[10px] font-bold text-brand-muted uppercase tracking-widest mb-3 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
                       Disponibilidades Sinalizadas ({availablesMarked.length})
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {availablesMarked.map(emp => {
                         const config = getDayConfig(selectedDayStr);
                         const isDispCommon = config.isCommon !== false && 
@@ -3049,15 +3069,15 @@ export default function CalendarView({
                             exit={{ opacity: 0, scale: 0.92 }}
                             transition={{ duration: 0.18, ease: "easeInOut" }}
                             className={cn(
-                              "flex items-center justify-between px-3 py-2 rounded-xl transition-colors gap-2",
+                              "flex flex-col justify-between px-3 py-2.5 rounded-xl transition-colors gap-2.5 overflow-hidden",
                               isExtraAvail 
                                 ? "bg-amber-500/[0.08] border-2 border-amber-500/50 shadow-sm" 
                                 : "bg-emerald-500/[0.02] border border-emerald-500/20 hover:border-emerald-500/40 hover:bg-emerald-500/[0.05]"
                             )}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               <div className={cn(
-                                "w-7 h-7 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold border shadow-sm",
+                                "w-8 h-8 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold border shadow-sm",
                                 isExtraAvail 
                                   ? "bg-amber-500/20 text-amber-300 border-amber-500/50" 
                                   : "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
@@ -3082,15 +3102,15 @@ export default function CalendarView({
                               </div>
                             </div>
                             
-                            <div className="flex flex-wrap justify-end items-center gap-1.5 shrink-0 max-w-[180px] sm:max-w-[240px] md:max-w-none">
+                            <div className="flex flex-wrap items-center gap-1.5 w-full min-w-0">
                               {/* CCSP Button */}
                               {config.isCommon !== false && (
                                 isDispCommon ? (
                                   <motion.button 
-                                    whileHover={{ scale: 1.05 }}
-                                    whileTap={{ scale: 0.95 }}
+                                    whileHover={{ scale: 1.03 }}
+                                    whileTap={{ scale: 0.96 }}
                                     onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'common')}
-                                    className="text-[10px] font-black bg-brand-primary/10 hover:bg-brand-primary text-brand-primary hover:text-brand-bg px-2.5 py-1 rounded-lg border border-brand-primary/30 hover:border-transparent transition-colors flex items-center gap-1 uppercase shadow-xs active:scale-95"
+                                    className="text-[10px] font-black bg-brand-primary/10 hover:bg-brand-primary text-brand-primary hover:text-brand-bg px-2.5 py-1 rounded-lg border border-brand-primary/30 hover:border-transparent transition-colors flex items-center gap-1 uppercase shadow-xs active:scale-95 shrink-0"
                                     title="Escalar para CCSP (Optado pelo recreador)"
                                   >
                                     <UserPlus size={12} />
@@ -3098,10 +3118,10 @@ export default function CalendarView({
                                   </motion.button>
                                 ) : (
                                   <motion.button 
-                                    whileHover={{ scale: 1.05 }}
-                                    whileTap={{ scale: 0.95 }}
+                                    whileHover={{ scale: 1.03 }}
+                                    whileTap={{ scale: 0.96 }}
                                     onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'common')}
-                                    className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-primary/15 text-slate-400 hover:text-brand-primary px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-primary/40 transition-colors flex items-center gap-1 uppercase active:scale-95"
+                                    className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-primary/15 text-slate-400 hover:text-brand-primary px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-primary/40 transition-colors flex items-center gap-1 uppercase active:scale-95 shrink-0"
                                     title="Escalar para CCSP (Escala manual pela gestão - não optado originalmente)"
                                   >
                                     <UserPlus size={12} className="opacity-70" />
@@ -3130,11 +3150,11 @@ export default function CalendarView({
                                       return (
                                         <motion.button 
                                           key={`${party.id || 'party'}_${pIdx}`}
-                                          whileHover={{ scale: 1.05 }}
-                                          whileTap={{ scale: 0.95 }}
+                                          whileHover={{ scale: 1.03 }}
+                                          whileTap={{ scale: 0.96 }}
                                           onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                           className={cn(
-                                            "text-[10px] font-black px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate border shadow-xs active:scale-95",
+                                            "text-[10px] font-black px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase max-w-full truncate border shadow-xs active:scale-95",
                                             isColonia
                                               ? "bg-teal-500/15 hover:bg-teal-400 text-teal-200 hover:text-slate-950 border-teal-400/45 hover:border-teal-300"
                                               : isOffice
@@ -3156,11 +3176,11 @@ export default function CalendarView({
                                     return (
                                       <motion.button 
                                         key={`${party.id || 'party'}_${pIdx}`}
-                                        whileHover={{ scale: 1.05 }}
-                                        whileTap={{ scale: 0.95 }}
+                                        whileHover={{ scale: 1.03 }}
+                                        whileTap={{ scale: 0.96 }}
                                         onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                         className={cn(
-                                          "text-[10px] font-bold bg-slate-800/60 px-2.5 py-1 rounded-lg border border-dashed border-slate-600 transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate active:scale-95",
+                                          "text-[10px] font-bold bg-slate-800/60 px-2.5 py-1 rounded-lg border border-dashed border-slate-600 transition-colors flex items-center gap-1 uppercase max-w-full truncate active:scale-95",
                                           isColonia
                                             ? "hover:bg-teal-500/15 text-slate-400 hover:text-teal-200 hover:border-teal-400/50"
                                             : isOffice
@@ -3182,10 +3202,10 @@ export default function CalendarView({
                                   config.isParty && (
                                     hasAnyPartyAvail ? (
                                       <motion.button 
-                                        whileHover={{ scale: 1.05 }}
-                                        whileTap={{ scale: 0.95 }}
+                                        whileHover={{ scale: 1.03 }}
+                                        whileTap={{ scale: 0.96 }}
                                         onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party')}
-                                        className="text-[10px] font-black bg-brand-party/10 hover:bg-brand-party text-brand-party dark:text-brand-party hover:text-white px-2.5 py-1 rounded-lg border border-brand-party/30 hover:border-transparent transition-colors flex items-center gap-1 uppercase active:scale-95 shadow-xs"
+                                        className="text-[10px] font-black bg-brand-party/10 hover:bg-brand-party text-brand-party dark:text-brand-party hover:text-white px-2.5 py-1 rounded-lg border border-brand-party/30 hover:border-transparent transition-colors flex items-center gap-1 uppercase active:scale-95 shadow-xs shrink-0"
                                         title="Escalar para Festa (Optado pelo recreador)"
                                       >
                                         <UserPlus size={12} />
@@ -3193,10 +3213,10 @@ export default function CalendarView({
                                       </motion.button>
                                     ) : (
                                       <motion.button 
-                                        whileHover={{ scale: 1.05 }}
-                                        whileTap={{ scale: 0.95 }}
+                                        whileHover={{ scale: 1.03 }}
+                                        whileTap={{ scale: 0.96 }}
                                         onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party')}
-                                        className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-party/15 text-slate-400 hover:text-brand-party px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-party/40 transition-colors flex items-center gap-1 uppercase active:scale-95"
+                                        className="text-[10px] font-bold bg-slate-800/60 hover:bg-brand-party/15 text-slate-400 hover:text-brand-party px-2.5 py-1 rounded-lg border border-dashed border-slate-600 hover:border-brand-party/40 transition-colors flex items-center gap-1 uppercase active:scale-95 shrink-0"
                                         title="Escalar para Festa (Escala manual pela gestão - não optado originalmente)"
                                       >
                                         <UserPlus size={12} className="opacity-70" />
@@ -3211,18 +3231,44 @@ export default function CalendarView({
                         );
                       })}
                       {availablesMarked.length === 0 && (
-                        <p className="text-xs text-gray-500 italic py-2 col-span-full">Nenhuma sinalização de disponibilidade para este dia.</p>
+                        <p className="text-xs text-gray-500 italic py-2 col-span-full">
+                          {normalizedQuery
+                            ? 'Nenhum disponível sinalizado encontrado para essa busca.'
+                            : 'Nenhuma sinalização de disponibilidade para este dia.'}
+                        </p>
                       )}
                     </div>
                   </div>
 
-                  {/* Outros Recreadores (Shown only when searching) */}
-                  {searchQuery && (
-                    <div className="animate-in fade-in slide-in-from-bottom-2">
-                      <h4 className="text-[10px] font-bold text-brand-muted uppercase tracking-widest mb-3">
-                        Outros Recreadores ({availablesOthers.length})
-                      </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {/* Outros Recreadores (Always accessible for manual/forced scheduling) */}
+                  <div className="pt-2 border-t border-brand-border/50">
+                    <button
+                      type="button"
+                      onClick={() => setIsOthersExpanded(prev => !prev)}
+                      className="w-full flex items-center justify-between gap-2 mb-3 text-left group"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-[10px] font-bold text-brand-muted uppercase tracking-widest group-hover:text-brand-text transition-colors">
+                          Outros Recreadores ({availablesOthers.length})
+                        </h4>
+                        <span className="text-[10px] text-brand-muted/70 font-medium">
+                          · Escala manual / forçada
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold text-brand-muted group-hover:text-brand-primary flex items-center gap-1 shrink-0">
+                        {isOthersExpanded || normalizedQuery ? (
+                          <>Ocultar <ChevronUp size={13} /></>
+                        ) : (
+                          <>Mostrar <ChevronDown size={13} /></>
+                        )}
+                      </span>
+                    </button>
+
+                    {(isOthersExpanded || normalizedQuery.length > 0) && (
+                      <div className={cn(
+                        "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5",
+                        !normalizedQuery && availablesOthers.length > 9 && "max-h-[380px] overflow-y-auto pr-1"
+                      )}>
                         {availablesOthers.map(emp => {
                           const config = getDayConfig(selectedDayStr);
                           const showCcspBtn = config.isCommon !== false;
@@ -3236,10 +3282,10 @@ export default function CalendarView({
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.92 }}
                               transition={{ duration: 0.18, ease: "easeInOut" }}
-                              className="flex items-center justify-between bg-brand-bg/40 border border-brand-border px-3 py-2 rounded-xl hover:border-brand-primary/30 hover:bg-brand-primary/5 transition-colors gap-2"
+                              className="flex flex-col justify-between bg-brand-bg/40 border border-brand-border px-3 py-2.5 rounded-xl hover:border-brand-primary/30 hover:bg-brand-primary/5 transition-colors gap-2.5 overflow-hidden"
                             >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <div className="w-7 h-7 rounded-full bg-brand-bg shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold text-gray-400 border border-brand-border shadow-sm">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-full bg-brand-bg shrink-0 overflow-hidden flex items-center justify-center text-[10px] font-bold text-gray-400 border border-brand-border shadow-sm">
                                   {emp.photoUrl ? (
                                     <img src={emp.photoUrl} alt={emp.name} className="w-full h-full object-cover" />
                                   ) : (
@@ -3252,13 +3298,13 @@ export default function CalendarView({
                                 </div>
                               </div>
                               
-                              <div className="flex flex-wrap justify-end items-center gap-1.5 shrink-0 max-w-[180px] sm:max-w-[240px] md:max-w-none">
+                              <div className="flex flex-wrap items-center gap-1.5 w-full min-w-0">
                                 {showCcspBtn && (
                                   <motion.button 
-                                    whileHover={{ scale: 1.05 }}
-                                    whileTap={{ scale: 0.95 }}
+                                    whileHover={{ scale: 1.03 }}
+                                    whileTap={{ scale: 0.96 }}
                                     onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'common')}
-                                    className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-primary/10 hover:border-brand-primary hover:text-brand-primary text-gray-400 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase"
+                                    className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-primary/10 hover:border-brand-primary hover:text-brand-primary text-gray-300 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase shrink-0"
                                   >
                                     <UserPlus size={12} />
                                     CCSP
@@ -3280,11 +3326,11 @@ export default function CalendarView({
                                       return (
                                         <motion.button 
                                           key={`${party.id || 'party'}_${pIdx}`}
-                                          whileHover={{ scale: 1.05 }}
-                                          whileTap={{ scale: 0.95 }}
+                                          whileHover={{ scale: 1.03 }}
+                                          whileTap={{ scale: 0.96 }}
                                           onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party', party)}
                                           className={cn(
-                                            "text-[10px] font-black bg-brand-bg border rounded-lg px-2.5 py-1 transition-colors flex items-center gap-1 uppercase max-w-[130px] truncate",
+                                            "text-[10px] font-black bg-brand-bg border rounded-lg px-2.5 py-1 transition-colors flex items-center gap-1 uppercase max-w-full truncate",
                                             isColonia
                                               ? "border-teal-400/50 text-teal-200 hover:bg-teal-500/20 hover:border-teal-300"
                                               : isOffice
@@ -3293,7 +3339,7 @@ export default function CalendarView({
                                                   ? "border-zinc-500/40 text-zinc-300 hover:bg-zinc-500/20 hover:border-zinc-400 hover:text-zinc-200"
                                                   : isCoord
                                                     ? "border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 hover:text-cyan-200"
-                                                    : "border-brand-border text-gray-400 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
+                                                    : "border-brand-border text-gray-300 hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party"
                                           )}
                                           title={`Escalar para ${party.name}${party.time ? ` (${party.time})` : ''}`}
                                         >
@@ -3305,10 +3351,10 @@ export default function CalendarView({
                                   ) : (
                                     showPartyBtn && (
                                       <motion.button 
-                                        whileHover={{ scale: 1.05 }}
-                                        whileTap={{ scale: 0.95 }}
+                                        whileHover={{ scale: 1.03 }}
+                                        whileTap={{ scale: 0.96 }}
                                         onClick={() => handleToggleWorkDayClick(emp, selectedDay!, 'party')}
-                                        className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party text-gray-400 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase"
+                                        className="text-[10px] font-black bg-brand-bg border border-brand-border hover:bg-brand-party/10 hover:border-brand-party hover:text-brand-party text-gray-300 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 uppercase shrink-0"
                                       >
                                         <UserPlus size={12} />
                                         Festa
@@ -3321,11 +3367,15 @@ export default function CalendarView({
                           );
                         })}
                         {availablesOthers.length === 0 && (
-                          <p className="text-xs text-brand-muted italic py-2 col-span-full">Nenhum outro recreador encontrado.</p>
+                          <p className="text-xs text-brand-muted italic py-2 col-span-full">
+                            {normalizedQuery
+                              ? 'Nenhum outro recreador encontrado.'
+                              : 'Todos os colaboradores já estão escalados ou sinalizados neste dia.'}
+                          </p>
                         )}
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
