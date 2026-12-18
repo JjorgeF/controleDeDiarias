@@ -214,16 +214,19 @@ export default function MonthlyScheduleView({
           'Recreador / Funcionário': '-',
           'Nível': '-',
           'Turno / Horário': '-',
+          'Turno Personalizado?': '-',
           'Evento / Festa': '-'
         });
       } else {
         items.forEach(item => {
+          const shiftText = item.workDay.shift || (item.workDay.type === 'party' ? 'Festa' : 'CCSP Padrão');
           rows.push({
             Data: formattedDate,
             'Tipo de Dia': item.workDay.type === 'party' ? 'Festa' : 'CCSP',
             'Recreador / Funcionário': item.employee.artisticName || item.employee.name,
             'Nível': item.employee.level,
-            'Turno / Horário': item.workDay.shift || (item.workDay.type === 'party' ? 'Festa' : 'CCSP Padrão'),
+            'Turno / Horário': item.workDay.isCustomShift ? `${shiftText} [Personalizado]` : shiftText,
+            'Turno Personalizado?': item.workDay.isCustomShift ? 'Sim' : 'Não',
             'Evento / Festa': item.workDay.partyName || '-'
           });
         });
@@ -1240,6 +1243,11 @@ export default function MonthlyScheduleView({
                                 {isModalColonia && <Sun size={12} className="text-amber-300 shrink-0" />}
                                 <span>{workDay.shift || (isModalParty ? (modalPartyName ? (isModalColonia ? modalPartyName : `Festa: ${modalPartyName}`) : 'Festa') : 'CCSP')}</span>
                               </span>
+                              {workDay.isCustomShift && (
+                                <p className="text-[9px] font-black uppercase tracking-wider text-fuchsia-300 mt-0.5">
+                                  Personalizado
+                                </p>
+                              )}
                               {isModalParty && modalPartyName && workDay.shift && (
                                 <p className={cn(
                                   "text-[10px] font-medium mt-0.5 truncate max-w-[140px] ml-auto",

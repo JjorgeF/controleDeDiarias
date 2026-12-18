@@ -203,7 +203,10 @@ export default function PaymentAuditView({
             modalityLabel = `Reduzido (${wd.customHoursText || 'Acordo'})`;
           } else if (wd.isCustomPay) {
             const shiftPart = wd.shift ? `${wd.shift} · ` : '';
-            modalityLabel = `${shiftPart}${wd.customHoursText || 'Valor Combinado'}`;
+            const payLabel = wd.customHoursText && wd.customHoursText !== wd.shift
+              ? wd.customHoursText
+              : 'Valor Combinado';
+            modalityLabel = `${shiftPart}${payLabel}`;
           } else if (wd.isOvernight) {
             modalityLabel = `Pernoite (${wd.overnightHoursText || '22h às 08h'})`;
           }
@@ -365,9 +368,10 @@ export default function PaymentAuditView({
 
     summary.rows.forEach(r => {
       const extraText = r.extraHours > 0 ? ` + ${r.extraHours}h extra (${formatCurrency(r.extraPay)})` : '';
+      const customShiftText = r.workDay.isCustomShift ? ' [Turno Personalizado]' : '';
       const statusText = r.isPaid ? 'Pago ✓' : `Pendente (Venc. ${r.dueDateFormatted.slice(0, 5)})`;
       lines.push(
-        `${r.dateFormatted} (${r.dayOfWeekShort}): ${r.activityLabel} [${r.level}]${extraText} — ${formatCurrency(r.totalAmount)} [${statusText}]`
+        `${r.dateFormatted} (${r.dayOfWeekShort}): ${r.activityLabel} [${r.level}]${customShiftText}${extraText} — ${formatCurrency(r.totalAmount)} [${statusText}]`
       );
     });
 
@@ -714,6 +718,11 @@ export default function PaymentAuditView({
                                   {row.hasSameDayOtherWork && (
                                     <span className="text-purple-300 font-semibold">
                                       Dupla Escala
+                                    </span>
+                                  )}
+                                  {row.workDay.isCustomShift && (
+                                    <span className="text-fuchsia-300 font-semibold">
+                                      Personalizado
                                     </span>
                                   )}
                                 </div>

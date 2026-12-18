@@ -60,7 +60,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Employee, WorkDay, DayType, CancellationLog, DayConfig, PartyConfig, IndividualMonthOpening } from '../types';
-import { cn, formatCurrency, getWorkDayUniqueKey, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay } from '../lib/utils';
+import { cn, formatCurrency, getWorkDayUniqueKey, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay, applyShiftUpdateToWorkDay, CustomShiftDetails } from '../lib/utils';
 import DayManagementModal from './DayManagementModal';
 import DayWorkModeEditor from './DayWorkModeEditor';
 import ShiftSelector from './ShiftSelector';
@@ -68,6 +68,7 @@ import { EmployeeMonthOverview } from './EmployeeMonthOverview';
 import { CalendarLegendModal } from './CalendarLegendModal';
 import IndividualOpeningModal from './IndividualOpeningModal';
 import { AnimatedKiteIcon, JanuarySkyOverlay } from './JanuaryVacationSky';
+import { ChristmasTreeIcon, DecemberChristmasOverlay } from './ChristmasDecorations';
 import AdminForceCancelModal from './AdminForceCancelModal';
 
 interface CalendarViewProps {
@@ -93,6 +94,7 @@ interface CalendarViewProps {
   onOpenRevertCancellation?: (employeeId?: string, date?: string) => void;
   onGrantIndividualOpening?: (employeeIds: string[], monthKey: string, openUntilIso: string) => Promise<void>;
   onRevokeIndividualOpening?: (employeeId: string, monthKey: string) => Promise<void>;
+  christmasMode?: boolean;
 }
 
 interface Particle {
@@ -426,7 +428,8 @@ export default function CalendarView({
   onSidebarTabChange,
   onOpenRevertCancellation,
   onGrantIndividualOpening,
-  onRevokeIndividualOpening
+  onRevokeIndividualOpening,
+  christmasMode = false
 }: CalendarViewProps) {
   const getDayConfig = (dateStr: string): DayConfig & { parties: PartyConfig[] } => {
     const config = dayConfigs?.[dateStr];
@@ -913,11 +916,11 @@ export default function CalendarView({
     });
   };
 
-  const updateShift = (employee: Employee, date: Date, shiftStr: string) => {
+  const updateShift = (employee: Employee, date: Date, shiftStr: string, customDetails?: CustomShiftDetails) => {
     const dateStr = format(date, 'yyyy-MM-dd');
     const newDays = employee.workDays.map(d => 
       d.date === dateStr && d.type === 'common' && !d.isCancelled
-        ? { ...d, shift: shiftStr }
+        ? applyShiftUpdateToWorkDay(d, shiftStr, customDetails)
         : d
     );
     onUpdateDays(employee.id, newDays);
@@ -2110,9 +2113,12 @@ export default function CalendarView({
               "relative overflow-hidden flex items-center justify-between p-3 md:p-6 border-b border-brand-border transition-colors",
               currentMonth.getMonth() === 0
                 ? "bg-gradient-to-r from-teal-500/[0.11] via-cyan-400/[0.05] to-amber-400/[0.11]"
-                : "bg-brand-bg/30"
+                : christmasMode && currentMonth.getMonth() === 11
+                  ? "bg-gradient-to-r from-emerald-500/[0.09] via-rose-500/[0.04] to-amber-400/[0.08]"
+                  : "bg-brand-bg/30"
             )}>
               {currentMonth.getMonth() === 0 && <JanuarySkyOverlay />}
+              {christmasMode && currentMonth.getMonth() === 11 && <DecemberChristmasOverlay />}
 
               <div className="relative z-10 flex items-center gap-3 md:gap-4">
                 <div className="overflow-visible py-0.5 min-w-[140px] md:min-w-[180px]">
@@ -2129,6 +2135,9 @@ export default function CalendarView({
                       <span className="capitalize">{format(currentMonth, 'MMMM yyyy', { locale: ptBR })}</span>
                       {currentMonth.getMonth() === 0 && (
                         <AnimatedKiteIcon size={24} className="ml-0.5" />
+                      )}
+                      {christmasMode && currentMonth.getMonth() === 11 && (
+                        <ChristmasTreeIcon size={22} className="ml-0.5" />
                       )}
                       {isAdmin && isDeadlinePassed && (
                         <button 
@@ -2878,6 +2887,11 @@ export default function CalendarView({
                                       );
                                     });
                                   })()}
+                                  {dayData?.isCustomShift && (
+                                    <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-fuchsia-500/20 text-fuchsia-300 px-2 py-0.5 rounded border border-fuchsia-500/40 shadow-sm">
+                                      <Wrench size={10} className="text-fuchsia-300" /> Turno Personalizado
+                                    </span>
+                                  )}
                                   {dayData?.isOvernight ? (
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded border border-indigo-500/40 shadow-sm">
@@ -2928,7 +2942,20 @@ export default function CalendarView({
                                     <ShiftSelector
                                       currentShift={dayData?.shift || (selectedDayStr.endsWith('-12-31') ? 'Réveillon Dia (9h - 18h)' : selectedDayStr.endsWith('-01-01') ? 'Ano Novo (10h - 18h)' : (selectedDay && isSunday(selectedDay) ? 'Brinquedoteca (9h - 18h)' : 'Brinquedoteca 1 (9h - 18h)'))}
                                       dateStr={selectedDayStr}
-                                      onChange={(newShift) => updateShift(emp, selectedDay!, newShift)}
+                                      isCustomShift={Boolean(dayData?.isCustomShift)}
+                                      customShiftName={dayData?.customShiftName || ''}
+                                      customShiftTime={dayData?.customShiftTime || ''}
+                                      customShiftPay={
+                                        dayData?.isCustomShift && dayData?.isCustomPay && !dayData?.isReducedHours
+                                          ? dayData.customTotalPay
+                                          : undefined
+                                      }
+                                      standardDailyRate={
+                                        dayData?.dailyRateAtTime !== undefined
+                                          ? dayData.dailyRateAtTime
+                                          : emp.dailyRate
+                                      }
+                                      onChange={(newShift, customDetails) => updateShift(emp, selectedDay!, newShift, customDetails)}
                                     />
                                   </div>
                                 )}

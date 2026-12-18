@@ -16,7 +16,8 @@ import {
   Send,
   Table,
   Activity,
-  Sliders
+  Sliders,
+  Snowflake
 } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { signInWithPopup, signOut, onAuthStateChanged, User } from 'firebase/auth';
@@ -24,6 +25,7 @@ import { ViewMode, AppNotification, CustomNotificationDoc } from '../types';
 import { cn } from '../lib/utils';
 import Logo from './Logo';
 import NotificationCenter from './NotificationCenter';
+import { HeaderFairyLights, SantaHatOverlay } from './ChristmasDecorations';
 
 interface HeaderProps {
   viewMode: ViewMode;
@@ -47,6 +49,8 @@ interface HeaderProps {
   onDeleteCustomNotification?: (id: string) => Promise<void>;
   onOpenPushDiagnostics?: () => void;
   onOpenAdvancedSettingsModal?: () => void;
+  christmasMode?: boolean;
+  onToggleChristmasMode?: () => void;
 }
 
 export default function Header({ 
@@ -69,7 +73,9 @@ export default function Header({
   customNotificationsDocs = [],
   onDeleteCustomNotification,
   onOpenPushDiagnostics,
-  onOpenAdvancedSettingsModal
+  onOpenAdvancedSettingsModal,
+  christmasMode = false,
+  onToggleChristmasMode
 }: HeaderProps) {
   const [user, setUser] = useState<User | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -140,7 +146,15 @@ export default function Header({
           <Logo size={36} className="w-8 h-8 sm:w-10 sm:h-10 shrink-0" animate={true} />
           <div>
             <h1 className="text-base sm:text-xl font-black text-brand-primary whitespace-nowrap font-playful tracking-wide flex items-center gap-1.5">
-              <span>Liga Positiva</span>
+              <span>
+                <span className="relative inline-block">
+                  L
+                  {christmasMode && (
+                    <SantaHatOverlay className="-top-[8px] sm:-top-[10px] -left-[6px] sm:-left-[7px] w-[19px] sm:w-[23px] -rotate-[18deg]" />
+                  )}
+                </span>
+                iga Positiva
+              </span>
               {(import.meta.env.VITE_ENABLE_SIMULATION?.toLowerCase() === 'true' || import.meta.env.DEV) && (
                 <span className="text-[10px] bg-brand-primary/20 text-brand-primary px-1.5 py-0.2 rounded-md font-sans">Dev</span>
               )}
@@ -317,6 +331,29 @@ export default function Header({
                   </button>
                 )}
 
+                {onToggleChristmasMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleChristmasMode}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-brand-text hover:bg-emerald-500/10 rounded-lg transition-colors text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Snowflake size={16} className={christmasMode ? "text-emerald-400" : "text-brand-muted"} />
+                      <span>Modo Natal</span>
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[10px] font-bold px-2 py-0.5 rounded-md border transition-colors",
+                        christmasMode
+                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/35"
+                          : "bg-brand-bg/60 text-brand-muted border-brand-border"
+                      )}
+                    >
+                      {christmasMode ? 'Ativo' : 'Inativo'}
+                    </span>
+                  </button>
+                )}
+
                 {user && (
                   <div className="border-t border-brand-border/60 pt-1 mt-1">
                     <button
@@ -374,6 +411,7 @@ export default function Header({
           </div>
         </div>
       )}
+      {christmasMode && <HeaderFairyLights />}
     </header>
   );
 }

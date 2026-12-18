@@ -3,7 +3,7 @@ import { X, Search, UserPlus, UserMinus, Clock, Copy, ClipboardPaste, Users, Plu
 import { Employee, WorkDay, DayType, DayConfig, PartyConfig, SpecialPayMode } from '../types';
 import { format, isSunday, parseISO, addMonths, startOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { cn, formatCurrency, checkShiftsOverlap, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay } from '../lib/utils';
+import { cn, formatCurrency, checkShiftsOverlap, isReveillonViradaWorkDay, isColoniaCcspSlot, isColoniaCcspWorkDay, applyShiftUpdateToWorkDay, CustomShiftDetails } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import ShiftSelector from './ShiftSelector';
 import DayWorkModeEditor from './DayWorkModeEditor';
@@ -790,10 +790,10 @@ export default function DayManagementModal({
     onUpdateDays(employee.id, newDays);
   };
 
-  const updateShift = (employee: Employee, shiftStr: string) => {
+  const updateShift = (employee: Employee, shiftStr: string, customDetails?: CustomShiftDetails) => {
     const newDays = employee.workDays.map(d => 
       d.date === selectedDayStr && d.type === 'common' && !d.isCancelled
-        ? { ...d, shift: shiftStr }
+        ? applyShiftUpdateToWorkDay(d, shiftStr, customDetails)
         : d
     );
     onUpdateDays(employee.id, newDays);
@@ -2053,7 +2053,20 @@ export default function DayManagementModal({
                                   <ShiftSelector
                                     currentShift={commonWorkDay?.shift || 'Definir Horário'}
                                     dateStr={selectedDayStr}
-                                    onChange={(newShift) => updateShift(emp, newShift)}
+                                    isCustomShift={Boolean(commonWorkDay?.isCustomShift)}
+                                    customShiftName={commonWorkDay?.customShiftName || ''}
+                                    customShiftTime={commonWorkDay?.customShiftTime || ''}
+                                    customShiftPay={
+                                      commonWorkDay?.isCustomShift && commonWorkDay?.isCustomPay && !commonWorkDay?.isReducedHours
+                                        ? commonWorkDay.customTotalPay
+                                        : undefined
+                                    }
+                                    standardDailyRate={
+                                      commonWorkDay?.dailyRateAtTime !== undefined
+                                        ? commonWorkDay.dailyRateAtTime
+                                        : emp.dailyRate
+                                    }
+                                    onChange={(newShift, customDetails) => updateShift(emp, newShift, customDetails)}
                                   />
                                 </div>
                               )}
@@ -2065,6 +2078,11 @@ export default function DayManagementModal({
                                   const showName = dayWorkDays.length > 1;
                                   return (
                                     <React.Fragment key={`${wd.id || `${wd.type}_${wd.partyId || wd.partyName || 'wd'}`}_${wdIdx}`}>
+                                      {wd.isCustomShift && (
+                                        <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-fuchsia-500/20 text-fuchsia-300 px-2 py-0.5 rounded border border-fuchsia-500/40 shadow-sm">
+                                          <Wrench size={10} className="text-fuchsia-300" /> {showName ? `${label}: ` : ''}Turno Personalizado
+                                        </span>
+                                      )}
                                       {wd.isOvernight && (
                                         <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded border border-indigo-500/40 shadow-sm">
                                           <Moon size={10} className="text-indigo-300" /> {showName ? `${label}: ` : ''}Pernoite ({wd.overnightHoursText || '22h às 08h'}) +{formatCurrency(wd.overnightPay || 0)}
