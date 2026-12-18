@@ -239,26 +239,42 @@ interface FlakeSpec {
 }
 
 /**
- * Neve leve e econômica em GPU (apenas CSS transform + opacity, máximo de 12 flocos,
- * 9 no celular) para manter fluidez sem atrapalhar a leitura.
+ * Neve leve e econômica em GPU (apenas CSS transform + opacity, máximo de 28 flocos,
+ * 19 no celular) para dar mais clima natalino sem atrapalhar a leitura.
  */
 export const ChristmasSnowfall: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
 
   const flakes = useMemo<FlakeSpec[]>(
     () => [
-      { id: 1, left: '6%', size: 11, duration: '15s', delay: '-2s', opacity: 0.34, isStarFlake: true },
-      { id: 2, left: '14%', size: 5, duration: '18s', delay: '-9s', opacity: 0.28, isStarFlake: false },
-      { id: 3, left: '23%', size: 4, duration: '14s', delay: '-4s', opacity: 0.25, isStarFlake: false, desktopOnly: true },
-      { id: 4, left: '33%', size: 12, duration: '19s', delay: '-11s', opacity: 0.32, isStarFlake: true },
-      { id: 5, left: '43%', size: 4.5, duration: '16s', delay: '-6s', opacity: 0.26, isStarFlake: false },
-      { id: 6, left: '53%', size: 10, duration: '21s', delay: '-14s', opacity: 0.28, isStarFlake: true, desktopOnly: true },
-      { id: 7, left: '62%', size: 5, duration: '15.5s', delay: '-1s', opacity: 0.3, isStarFlake: false },
-      { id: 8, left: '72%', size: 11, duration: '17.5s', delay: '-8s', opacity: 0.34, isStarFlake: true },
-      { id: 9, left: '80%', size: 4, duration: '13.5s', delay: '-5s', opacity: 0.25, isStarFlake: false, desktopOnly: true },
-      { id: 10, left: '87%', size: 5.5, duration: '20s', delay: '-12s', opacity: 0.28, isStarFlake: false },
-      { id: 11, left: '94%', size: 10, duration: '16.5s', delay: '-3s', opacity: 0.32, isStarFlake: true },
-      { id: 12, left: '48%', size: 4, duration: '22s', delay: '-16s', opacity: 0.22, isStarFlake: false },
+      { id: 1, left: '3%', size: 11, duration: '14s', delay: '-2s', opacity: 0.4, isStarFlake: true },
+      { id: 2, left: '8%', size: 5, duration: '17s', delay: '-9s', opacity: 0.34, isStarFlake: false },
+      { id: 3, left: '12%', size: 4, duration: '13s', delay: '-4s', opacity: 0.3, isStarFlake: false, desktopOnly: true },
+      { id: 4, left: '16%', size: 10, duration: '18s', delay: '-13s', opacity: 0.36, isStarFlake: true },
+      { id: 5, left: '20%', size: 5.5, duration: '12.5s', delay: '-6s', opacity: 0.35, isStarFlake: false },
+      { id: 6, left: '24%', size: 4.5, duration: '19s', delay: '-1s', opacity: 0.28, isStarFlake: false, desktopOnly: true },
+      { id: 7, left: '28%', size: 12, duration: '15.5s', delay: '-10s', opacity: 0.42, isStarFlake: true },
+      { id: 8, left: '32%', size: 4, duration: '14.5s', delay: '-7s', opacity: 0.32, isStarFlake: false },
+      { id: 9, left: '36%', size: 10, duration: '16.5s', delay: '-3s', opacity: 0.36, isStarFlake: true, desktopOnly: true },
+      { id: 10, left: '40%', size: 5, duration: '20s', delay: '-15s', opacity: 0.32, isStarFlake: false },
+      { id: 11, left: '44%', size: 4.5, duration: '13.5s', delay: '-8s', opacity: 0.34, isStarFlake: false },
+      { id: 12, left: '48%', size: 11, duration: '18.5s', delay: '-11s', opacity: 0.38, isStarFlake: true },
+      { id: 13, left: '52%', size: 4, duration: '15s', delay: '-2.5s', opacity: 0.29, isStarFlake: false, desktopOnly: true },
+      { id: 14, left: '56%', size: 6, duration: '16s', delay: '-14s', opacity: 0.36, isStarFlake: false },
+      { id: 15, left: '60%', size: 10, duration: '12s', delay: '-5s', opacity: 0.38, isStarFlake: true },
+      { id: 16, left: '64%', size: 4.5, duration: '19.5s', delay: '-12s', opacity: 0.3, isStarFlake: false, desktopOnly: true },
+      { id: 17, left: '68%', size: 5, duration: '14s', delay: '-1.5s', opacity: 0.34, isStarFlake: false },
+      { id: 18, left: '72%', size: 12, duration: '17s', delay: '-9.5s', opacity: 0.42, isStarFlake: true },
+      { id: 19, left: '76%', size: 4, duration: '13s', delay: '-4.5s', opacity: 0.3, isStarFlake: false, desktopOnly: true },
+      { id: 20, left: '80%', size: 5.5, duration: '18s', delay: '-16s', opacity: 0.35, isStarFlake: false },
+      { id: 21, left: '84%', size: 10, duration: '15s', delay: '-6.5s', opacity: 0.38, isStarFlake: true },
+      { id: 22, left: '88%', size: 4.5, duration: '21s', delay: '-10.5s', opacity: 0.3, isStarFlake: false, desktopOnly: true },
+      { id: 23, left: '91%', size: 5, duration: '13.5s', delay: '-3.5s', opacity: 0.35, isStarFlake: false },
+      { id: 24, left: '95%', size: 11, duration: '16s', delay: '-12.5s', opacity: 0.4, isStarFlake: true },
+      { id: 25, left: '18%', size: 3.5, duration: '11.5s', delay: '-7.5s', opacity: 0.28, isStarFlake: false, desktopOnly: true },
+      { id: 26, left: '46%', size: 5, duration: '14.2s', delay: '-17s', opacity: 0.32, isStarFlake: false },
+      { id: 27, left: '66%', size: 3.5, duration: '12.8s', delay: '-8.5s', opacity: 0.3, isStarFlake: false, desktopOnly: true },
+      { id: 28, left: '86%', size: 4, duration: '15.8s', delay: '-14.5s', opacity: 0.33, isStarFlake: false },
     ],
     []
   );
