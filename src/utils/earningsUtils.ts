@@ -9,7 +9,7 @@ import { WorkDay, Employee } from '../types';
 export function getWorkDayBaseAmount(workDay: WorkDay, employee?: Employee): number {
   if (workDay.isCancelled) return 0;
   
-  if (workDay.isReducedHours && workDay.customTotalPay !== undefined && workDay.customTotalPay >= 0) {
+  if ((workDay.isReducedHours || workDay.isCustomPay) && workDay.customTotalPay !== undefined && workDay.customTotalPay >= 0) {
     return workDay.customTotalPay;
   }
 

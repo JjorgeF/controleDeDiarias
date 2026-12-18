@@ -294,6 +294,14 @@ export function exportConferenceExcel({
             ? 'Falta / Cancelado (Admin)'
             : 'Cancelado pelo Colaborador';
 
+      const customPayLabel = wd.isReducedHours
+        ? 'Sim (Reduzido)'
+        : wd.isCustomPay
+          ? 'Sim (Valor Combinado)'
+          : wd.isOvernight
+            ? 'Sim (Pernoite)'
+            : 'Não';
+
       workDetailRows.push({
         'Colaborador': displayName,
         'Nome Completo': emp.name,
@@ -304,6 +312,8 @@ export function exportConferenceExcel({
         'Data (ISO)': wd.date,
         'Atividade': activityLabel,
         'Turno / Horário': wd.shift || '-',
+        'Turno Personalizado?': wd.isCustomShift ? 'Sim' : 'Não',
+        'Pagamento Personalizado?': customPayLabel,
         'Status': statusLabel,
         'Escala Manual?': wd.isManualAssignment ? 'Sim' : 'Não',
         'Motivo Cancelamento': wd.cancellationReason || wd.reversionReason || '',
@@ -456,6 +466,8 @@ export function exportConferenceExcel({
     'Data (ISO)',
     'Atividade',
     'Turno / Horário',
+    'Turno Personalizado?',
+    'Pagamento Personalizado?',
     'Status',
     'Escala Manual?',
     'Motivo Cancelamento',
