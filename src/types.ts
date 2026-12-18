@@ -83,6 +83,9 @@ export interface WorkDay {
   extraHourRateAtTime?: number;
   levelAtTime?: EmployeeLevel;
   shift?: string; // e.g. "11h - 21h00" or "13h30 - 21h30"
+  isCustomShift?: boolean; // Set when admin defines a custom shift/schedule via ShiftSelector
+  customShiftName?: string; // Optional label for custom shift (e.g. "Oficina Especial")
+  customShiftTime?: string; // Optional time text for custom shift (e.g. "14h às 19h")
   isPaid?: boolean;
   paidAt?: string;
   isReducedHours?: boolean; // When employee works reduced / custom agreed hours

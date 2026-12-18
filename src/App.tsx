@@ -55,6 +55,7 @@ const ViewFallback = () => (
   </div>
 );
 import Logo from './components/Logo';
+import { ChristmasSnowfall, NameSnowMound, SantaHatOverlay } from './components/ChristmasDecorations';
 import { LogIn, AlertTriangle, Calendar, Award, X, Table, UserPlus, Plus, DollarSign, UserRound, UserX, ShieldAlert, LogOut, ShieldCheck } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { format, isSameMonth, parseISO, eachDayOfInterval, startOfMonth, endOfMonth, isToday } from 'date-fns';
@@ -70,6 +71,28 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('calendar');
   const [searchQuery, setSearchQuery] = useState('');
   const [isDarkMode, setIsDarkMode] = useState(true);
+  const [isChristmasMode, setIsChristmasMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('liga_christmas_mode');
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+    } catch {
+      // ignore storage error
+    }
+    return new Date().getMonth() === 11;
+  });
+
+  const toggleChristmasMode = useCallback(() => {
+    setIsChristmasMode(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('liga_christmas_mode', String(next));
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [deadlines, setDeadlines] = useState<Record<string, string>>({}); // Key: "yyyy-MM", Value: "yyyy-MM-ddTHH:mm"
   const [dayConfigs, setDayConfigs] = useState<Record<string, DayConfig>>({});
@@ -1238,10 +1261,16 @@ export default function App() {
         if (workDaysOnDate.length > 0) {
           const labels = workDaysOnDate.map(workDay => {
             let typeLabel = workDay.type === 'common' ? 'CCSP' : (workDay.partyName ? `Festa (${workDay.partyName})` : 'Festa');
+            if (workDay.isCustomShift) {
+              typeLabel += ` [Personalizado: ${workDay.shift || 'Acordo'}]`;
+            }
             if (workDay.isReducedHours) {
               typeLabel += ` [Reduzido: ${workDay.customHoursText || 'Acordo'} - R$${workDay.customTotalPay || 0}]`;
             } else if (workDay.isCustomPay) {
-              typeLabel += ` [Valor Combinado: ${workDay.customHoursText || 'Acordo'} - R$${workDay.customTotalPay || 0}]`;
+              const payDesc = workDay.customHoursText && workDay.customHoursText !== workDay.shift
+                ? `${workDay.customHoursText} - `
+                : '';
+              typeLabel += ` [Valor Combinado: ${payDesc}R$${workDay.customTotalPay || 0}]`;
             }
             if (workDay.customPaymentDueDate) {
               typeLabel += ` [Venc. Ajustado: ${workDay.customPaymentDueDate}]`;
@@ -1885,13 +1914,20 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg p-4">
-        <div className="bg-brand-card border border-brand-border p-6 md:p-8 rounded-2xl shadow-2xl max-w-md w-full text-center flex flex-col items-center">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg p-4 relative">
+        {isChristmasMode && <ChristmasSnowfall />}
+        <div className="relative z-30 bg-brand-card border border-brand-border p-6 md:p-8 rounded-2xl shadow-2xl max-w-md w-full text-center flex flex-col items-center">
           <div className="mb-6 flex justify-center">
             <Logo size={96} />
           </div>
-          <h1 className="text-2xl md:text-4xl font-black text-brand-primary mb-2">
-            Liga Positiva{isSimulationEnabled ? ' Dev2' : ''}
+          <h1 className="text-2xl md:text-4xl font-black text-brand-primary mb-2 pt-2">
+            <span className="relative inline-block">
+              L
+              {isChristmasMode && (
+                <SantaHatOverlay className="-top-[11px] md:-top-[14px] -left-[8px] md:-left-[11px] w-[26px] md:w-[34px] -rotate-[18deg]" />
+              )}
+            </span>
+            iga Positiva{isSimulationEnabled ? ' Dev2' : ''}
           </h1>
           <p className="text-gray-400 mb-6">Administração de Recreadores</p>
           
@@ -2026,6 +2062,7 @@ export default function App() {
 
     return (
       <div className="min-h-screen bg-brand-bg pb-28">
+        {isChristmasMode && <ChristmasSnowfall />}
         {isSimulationEnabled && isAdmin && (
           <SimulationBanner 
             employees={employees}
@@ -2044,6 +2081,8 @@ export default function App() {
           setSearchQuery={() => {}}
           isDarkMode={isDarkMode}
           toggleTheme={() => setIsDarkMode(!isDarkMode)}
+          christmasMode={isChristmasMode}
+          onToggleChristmasMode={toggleChristmasMode}
           onExportExcel={() => {}}
           hideControls={true}
           isAdmin={false}
@@ -2081,8 +2120,13 @@ export default function App() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h2 className="text-base sm:text-lg font-black text-brand-text leading-tight">
-                            Olá, {myEmployeeRecord.artisticName || myEmployeeRecord.name}! 👋
+                          <h2 className={`text-base sm:text-lg font-black text-brand-text leading-tight ${isChristmasMode ? 'pt-3.5 sm:pt-4' : ''}`}>
+                            Olá,{' '}
+                            <span className="relative inline-block">
+                              {isChristmasMode && <NameSnowMound />}
+                              {myEmployeeRecord.artisticName || myEmployeeRecord.name}
+                            </span>
+                            ! 👋
                           </h2>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-bg border border-brand-border text-brand-muted">
                             {myEmployeeRecord.level}
@@ -2125,6 +2169,7 @@ export default function App() {
                     onMarkCancellationRead={() => {}}
                     sidebarTab={sidebarTab}
                     onSidebarTabChange={setSidebarTab}
+                    christmasMode={isChristmasMode}
                   />
                 </div>
               ) : employeeActiveTab === 'master_schedule' ? (
@@ -2208,6 +2253,7 @@ export default function App() {
   // Interface do Admin
   return (
     <div className="min-h-screen bg-brand-bg pb-28">
+      {isChristmasMode && <ChristmasSnowfall />}
       {isSimulationEnabled && isAdmin && (
         <SimulationBanner 
           employees={activeEmployees}
@@ -2229,6 +2275,8 @@ export default function App() {
         setSearchQuery={setSearchQuery}
         isDarkMode={isDarkMode}
         toggleTheme={() => setIsDarkMode(!isDarkMode)}
+        christmasMode={isChristmasMode}
+        onToggleChristmasMode={toggleChristmasMode}
         onExportExcel={handleExportExcel}
         isAdmin={isViewingAsAdmin}
         notifications={allNotifications}
@@ -2392,6 +2440,7 @@ export default function App() {
             onOpenRevertCancellation={handleOpenRevertCancellation}
             onGrantIndividualOpening={handleGrantIndividualOpening}
             onRevokeIndividualOpening={handleRevokeIndividualOpening}
+            christmasMode={isChristmasMode}
           />
         )}
 
