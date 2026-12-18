@@ -745,3 +745,90 @@ export function getWorkDayUniqueKey(date: string, type: 'common' | 'party', part
   }
   return `${date}_party_${partyId || 'default'}`;
 }
+
+export interface CustomShiftDetails {
+  isCustomShift: boolean;
+  shiftName?: string;
+  shiftTime?: string;
+  applyCustomPay?: boolean;
+  customPay?: number;
+}
+
+/**
+ * Formata o rótulo final salvo em workDay.shift para um turno personalizado.
+ */
+export function formatCustomShiftLabel(shiftName?: string, shiftTime?: string): string {
+  const cleanName = (shiftName || '').trim();
+  const cleanTime = (shiftTime || '').trim();
+  if (cleanName && cleanTime) return `${cleanName} (${cleanTime})`;
+  if (cleanTime) return `Personalizado (${cleanTime})`;
+  if (cleanName) return `${cleanName} (Personalizado)`;
+  return 'Personalizado';
+}
+
+/**
+ * Atualiza um WorkDay com turno padrão ou personalizado de forma consistente,
+ * preservando ou limpando o valor personalizado apenas quando foi originado pelo turno personalizado.
+ */
+export function applyShiftUpdateToWorkDay(
+  d: WorkDay,
+  shiftStr: string,
+  customDetails?: CustomShiftDetails
+): WorkDay {
+  const updated: WorkDay = { ...d, shift: shiftStr };
+
+  const wasCustomShiftPay = Boolean(
+    d.isCustomShift &&
+    d.isCustomPay &&
+    !d.isReducedHours &&
+    d.customHoursText === d.shift
+  );
+
+  if (customDetails?.isCustomShift) {
+    updated.isCustomShift = true;
+
+    const cleanName = (customDetails.shiftName || '').trim();
+    const cleanTime = (customDetails.shiftTime || '').trim();
+
+    if (cleanName) {
+      updated.customShiftName = cleanName;
+    } else {
+      delete updated.customShiftName;
+    }
+
+    if (cleanTime) {
+      updated.customShiftTime = cleanTime;
+    } else {
+      delete updated.customShiftTime;
+    }
+
+    if (
+      customDetails.applyCustomPay &&
+      customDetails.customPay !== undefined &&
+      !Number.isNaN(customDetails.customPay) &&
+      customDetails.customPay >= 0
+    ) {
+      updated.isCustomPay = true;
+      updated.isReducedHours = false;
+      updated.customTotalPay = Number(customDetails.customPay.toFixed(2));
+      updated.customHoursText = shiftStr;
+    } else if (wasCustomShiftPay) {
+      updated.isCustomPay = false;
+      delete updated.customTotalPay;
+      delete updated.customHoursText;
+    }
+  } else {
+    delete updated.isCustomShift;
+    delete updated.customShiftName;
+    delete updated.customShiftTime;
+
+    if (wasCustomShiftPay) {
+      updated.isCustomPay = false;
+      delete updated.customTotalPay;
+      delete updated.customHoursText;
+    }
+  }
+
+  return updated;
+}
+
