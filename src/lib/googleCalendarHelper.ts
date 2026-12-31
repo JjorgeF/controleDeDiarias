@@ -27,6 +27,54 @@ function formatGoogleCalendarDate(dateStr: string, timeStr?: string): string {
 }
 
 /**
+ * Builds the privacy-safe operational description sent to Google Calendar.
+ * NEVER includes prices, sale dates, installments, CPF/RG, contractor phone, or contractor email.
+ */
+export function buildPrivacySafeCalendarDescription(
+  party: PartyDetails,
+  assignedEmployees: Employee[] = []
+): string {
+  const teamLines = assignedEmployees.map(e => {
+    const hasEmail = e.email && e.email.trim().includes('@');
+    const emailStr = hasEmail ? ` (${e.email?.trim()})` : '';
+    return `• ${e.artisticName || e.name} - ${e.level}${emailStr}`;
+  });
+
+  const teamList = teamLines.length > 0
+    ? teamLines.join('\n')
+    : 'Nenhum recreador escalado ainda';
+
+  const servicesList = party.services && party.services.length > 0
+    ? party.services.join(', ')
+    : 'Recreação Padrão';
+
+  const responsibleAtEvent = (party.motherName || '').trim() || (party.contractorName || '').trim();
+
+  let details = `🎈 LIGA POSITIVA - EVENTO & FESTA\n\n`;
+  details += `📅 Data: ${party.date}\n`;
+  if (party.time) details += `⏰ Horário: ${party.time}${party.endTime ? ` às ${party.endTime}` : ''}\n`;
+  if (party.setupTime) details += `⏱️ Chegada / Montagem: ${party.setupTime}\n`;
+  if (party.location) details += `📍 Local: ${party.location}\n`;
+  if (party.eventType) details += `🏷️ Tipo: ${party.eventType}\n`;
+  if (party.theme) details += `🎨 Tema: ${party.theme}\n`;
+  if (party.birthdayPersonName) details += `🎂 Aniversariante: ${party.birthdayPersonName} ${party.birthdayPersonAge ? `(${party.birthdayPersonAge} anos)` : ''}\n`;
+  if (party.childrenCount && party.childrenCount > 0) details += `👧 Crianças previstas: ${party.childrenCount}\n`;
+
+  details += `\n🎯 Serviços: ${servicesList}\n`;
+  details += `\n👥 Equipe Escalada:\n${teamList}\n`;
+
+  if (responsibleAtEvent) {
+    details += `\n👩 Mãe / Responsável no evento: ${responsibleAtEvent}\n`;
+  }
+
+  if (party.contractorNotes) {
+    details += `\n📝 Observações:\n${party.contractorNotes}\n`;
+  }
+
+  return details;
+}
+
+/**
  * Builds Google Calendar web intent link with recreadores emails automatically added as guests (add param)
  */
 export function buildGoogleCalendarUrl(
@@ -56,13 +104,9 @@ export function buildGoogleCalendarUrl(
 
   // Collect emails from assigned employees
   const guestEmails: string[] = [];
-  const teamLines: string[] = [];
 
   assignedEmployees.forEach(e => {
     const hasEmail = e.email && e.email.trim().includes('@');
-    const emailStr = hasEmail ? ` (${e.email?.trim()})` : '';
-    teamLines.push(`• ${e.artisticName || e.name} - ${e.level}${emailStr}`);
-
     if (hasEmail) {
       const cleanEmail = e.email!.trim();
       if (!guestEmails.includes(cleanEmail)) {
@@ -78,36 +122,7 @@ export function buildGoogleCalendarUrl(
     }
   }
 
-  const teamList = teamLines.length > 0 
-    ? teamLines.join('\n')
-    : 'Nenhum recreador escalado ainda';
-
-  const servicesList = party.services && party.services.length > 0
-    ? party.services.join(', ')
-    : 'Recreação Padrão';
-
-  let details = `🎈 LIGA POSITIVA - EVENTO & FESTA\n\n`;
-  details += `📅 Data: ${party.date}\n`;
-  if (party.time) details += `⏰ Horário: ${party.time}${party.endTime ? ` às ${party.endTime}` : ''}\n`;
-  if (party.setupTime) details += `⏱️ Chegada / Montagem: ${party.setupTime}\n`;
-  if (party.location) details += `📍 Local: ${party.location}\n`;
-  if (party.eventType) details += `🏷️ Tipo: ${party.eventType}\n`;
-  if (party.theme) details += `🎨 Tema: ${party.theme}\n`;
-  if (party.birthdayPersonName) details += `🎂 Aniversariante: ${party.birthdayPersonName} ${party.birthdayPersonAge ? `(${party.birthdayPersonAge} anos)` : ''}\n`;
-  
-  details += `\n🎯 Serviços: ${servicesList}\n`;
-  details += `\n👥 Equipe Escalada:\n${teamList}\n`;
-
-  if (party.contractorName || party.contractorPhone) {
-    details += `\n👤 Responsável Contratante:\n`;
-    if (party.contractorName) details += `• Nome: ${party.contractorName}\n`;
-    if (party.contractorPhone) details += `• Tel/WhatsApp: ${party.contractorPhone}\n`;
-    if (party.contractorEmail) details += `• E-mail: ${party.contractorEmail}\n`;
-  }
-
-  if (party.contractorNotes) {
-    details += `\n📝 Observações:\n${party.contractorNotes}\n`;
-  }
+  const details = buildPrivacySafeCalendarDescription(party, assignedEmployees);
 
   const params = new URLSearchParams({
     action: 'TEMPLATE',
@@ -127,6 +142,7 @@ export function buildGoogleCalendarUrl(
 
 /**
  * Builds formatted text briefing ready to copy for WhatsApp
+ * (Privacy rule: never includes prices, documents, phone numbers, or emails)
  */
 export function buildWhatsAppBriefing(party: PartyDetails, assignedEmployees: Employee[] = []): string {
   const teamList = assignedEmployees.length > 0 
@@ -136,6 +152,8 @@ export function buildWhatsAppBriefing(party: PartyDetails, assignedEmployees: Em
   const servicesList = party.services && party.services.length > 0
     ? party.services.join(', ')
     : 'Recreação Geral';
+
+  const responsibleAtEvent = (party.motherName || '').trim() || (party.contractorName || '').trim();
 
   let dateFormatted = party.date;
   try {
@@ -152,14 +170,13 @@ export function buildWhatsAppBriefing(party: PartyDetails, assignedEmployees: Em
   
   if (party.theme) msg += `🎨 *Tema:* ${party.theme}\n`;
   if (party.birthdayPersonName) msg += `🎂 *Aniversariante:* ${party.birthdayPersonName} ${party.birthdayPersonAge ? `(${party.birthdayPersonAge} anos)` : ''}\n`;
+  if (party.childrenCount && party.childrenCount > 0) msg += `👧 *Crianças previstas:* ${party.childrenCount}\n`;
   msg += `🎯 *Atividades & Serviços:* ${servicesList}\n\n`;
 
   msg += `👥 *Equipe Escalada:*\n${teamList}\n\n`;
 
-  if (party.contractorName || party.contractorPhone) {
-    msg += `👤 *Contratante:*\n`;
-    if (party.contractorName) msg += `• ${party.contractorName}\n`;
-    if (party.contractorPhone) msg += `• Tel: ${party.contractorPhone}\n`;
+  if (responsibleAtEvent) {
+    msg += `👩 *Mãe / Responsável no evento:* ${responsibleAtEvent}\n`;
   }
 
   if (party.contractorNotes) {

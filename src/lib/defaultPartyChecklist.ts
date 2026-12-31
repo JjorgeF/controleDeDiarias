@@ -26,6 +26,12 @@ export const DEFAULT_PARTY_CHECKLIST: PartyChecklistItem[] = [
 
 export const STANDARD_PARTY_SERVICES: string[] = [
   'Recreação Completa',
+  'Espaço Baby',
+  'Recreação Soft',
+  'Recreação Premium',
+  'Combate Nerf',
+  'Canhão de Espuma',
+  'Lona Aquática',
   'Pintura Facial Artística',
   'Escultura em Balões',
   'Oficina de Slime',

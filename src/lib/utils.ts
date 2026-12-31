@@ -27,6 +27,40 @@ export function formatCurrency(value: number) {
 }
 
 /**
+ * Aplica máscara automática de telefone brasileiro: (XX) XXXXX-XXXX ou (XX) XXXX-XXXX
+ */
+export function formatPhoneBR(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 11);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
+/**
+ * Formata automaticamente CPF (11 dígitos) preservando livremente formatos de RG
+ */
+export function formatCpfIfApplicable(value: string): string {
+  const trimmed = value.trim();
+  const digitsOnly = trimmed.replace(/\D/g, '');
+  const hasLetters = /[a-zA-Z]/.test(trimmed);
+  if (!hasLetters && digitsOnly.length === 11) {
+    return `${digitsOnly.slice(0, 3)}.${digitsOnly.slice(3, 6)}.${digitsOnly.slice(6, 9)}-${digitsOnly.slice(9, 11)}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Formata percentual com até 1 casa decimal no padrão brasileiro
+ */
+export function formatPercentBR(value: number): string {
+  if (!Number.isFinite(value)) return '0%';
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded.toLocaleString('pt-BR', { minimumFractionDigits: rounded % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 })}%`;
+}
+
+/**
  * Calcula a Páscoa pelo algoritmo de Meeus/Jones/Butcher
  */
 function getEasterSunday(year: number): Date {
