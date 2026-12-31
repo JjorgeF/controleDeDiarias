@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 import { onAuthStateChanged, User, signInWithPopup, signOut, getRedirectResult } from 'firebase/auth';
 import { auth, db, googleProvider, isFirebaseConfigured, handleFirestoreError, OperationType, removeUndefinedFields } from './lib/firebase';
-import { Employee, ViewMode, WorkDay, CancellationLog, Promotion, AppNotification, CustomNotificationDoc, DayConfig, PartyDetails, IndividualMonthOpening } from './types';
+import { Employee, ViewMode, WorkDay, CancellationLog, Promotion, AppNotification, CustomNotificationDoc, DayConfig, PartyDetails, IndividualMonthOpening, RetentionFollowUpRecord, RetentionFollowUpStatus } from './types';
 import { recalculateEmployeeTimeline } from './utils/promotionUtils';
 import Header from './components/Header';
 import NavigationDock from './components/NavigationDock';
@@ -31,6 +31,8 @@ import { registerPushSubscription, sendPushToAllTokens } from './lib/pushNotific
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { lazyWithRetry } from './lib/lazyWithRetry';
+import { STANDARD_PARTY_SERVICES } from './lib/defaultPartyChecklist';
+import { clearCalendarAccessToken } from './lib/googleCalendarSync';
 
 // Lazy loaded heavy components for optimal bundle size & performance with auto-retry
 const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard'));
@@ -97,6 +99,8 @@ export default function App() {
   const [deadlines, setDeadlines] = useState<Record<string, string>>({}); // Key: "yyyy-MM", Value: "yyyy-MM-ddTHH:mm"
   const [dayConfigs, setDayConfigs] = useState<Record<string, DayConfig>>({});
   const [parties, setParties] = useState<PartyDetails[]>([]);
+  const [partyServicesCatalog, setPartyServicesCatalog] = useState<string[]>(STANDARD_PARTY_SERVICES);
+  const [retentionFollowUps, setRetentionFollowUps] = useState<Record<string, RetentionFollowUpRecord>>({});
   const [sidebarTab, setSidebarTab] = useState<'availabilities' | 'cancellations'>('availabilities');
   const [isAdvancedSettingsOpen, setIsAdvancedSettingsOpen] = useState(false);
   
@@ -187,6 +191,56 @@ export default function App() {
       // para evitar poluir o console, pois as regras do Firebase podem não estar atualizadas
       if (error.code !== 'permission-denied') {
         console.warn("Aviso ao carregar eventos/festas:", error);
+      }
+    });
+    return () => unsub();
+  }, [db, user, isViewingAsAdmin]);
+
+  useEffect(() => {
+    if (!db || !user || !isViewingAsAdmin) {
+      setPartyServicesCatalog(STANDARD_PARTY_SERVICES);
+      return;
+    }
+    const catalogRef = doc(db, 'party_settings', 'catalog');
+    const unsub = onSnapshot(catalogRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (Array.isArray(data?.services) && data.services.length > 0) {
+          setPartyServicesCatalog(
+            data.services
+              .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+              .map((s: string) => s.trim())
+          );
+          return;
+        }
+      }
+      setPartyServicesCatalog(STANDARD_PARTY_SERVICES);
+    }, (error) => {
+      if (error.code !== 'permission-denied') {
+        console.warn("Aviso ao carregar catálogo de serviços de festas:", error);
+      }
+    });
+    return () => unsub();
+  }, [db, user, isViewingAsAdmin]);
+
+  useEffect(() => {
+    if (!db || !user || !isViewingAsAdmin) {
+      setRetentionFollowUps({});
+      return;
+    }
+    const followUpsRef = doc(db, 'party_settings', 'retention_followups');
+    const unsub = onSnapshot(followUpsRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (data?.records && typeof data.records === 'object') {
+          setRetentionFollowUps(data.records as Record<string, RetentionFollowUpRecord>);
+          return;
+        }
+      }
+      setRetentionFollowUps({});
+    }, (error) => {
+      if (error.code !== 'permission-denied') {
+        console.warn("Aviso ao carregar status de retorno de clientes:", error);
       }
     });
     return () => unsub();
@@ -350,6 +404,9 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setAdminCheckLoading(true);
       setUser(user);
+      if (!user) {
+        clearCalendarAccessToken();
+      }
       
       if (user && user.email && db) {
         try {
@@ -1582,6 +1639,41 @@ export default function App() {
     }
   };
 
+  const handleUpdatePartyServicesCatalog = async (updatedServices: string[]) => {
+    if (!db || !user || !isAdmin) return;
+    const seen = new Set<string>();
+    const cleaned = updatedServices
+      .map(s => s.trim())
+      .filter(s => {
+        if (!s) return false;
+        const key = s.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    setPartyServicesCatalog(cleaned);
+    await setDoc(doc(db, 'party_settings', 'catalog'), {
+      services: cleaned,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  };
+
+  const handleUpdateRetentionFollowUp = async (followupKey: string, status: RetentionFollowUpStatus) => {
+    if (!db || !user || !isAdmin) return;
+    const record: RetentionFollowUpRecord = {
+      status,
+      updatedAt: new Date().toISOString(),
+      updatedBy: user.displayName || user.email || undefined
+    };
+    setRetentionFollowUps(prev => ({ ...prev, [followupKey]: record }));
+    await setDoc(doc(db, 'party_settings', 'retention_followups'), {
+      records: {
+        [followupKey]: removeUndefinedFields(record)
+      },
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  };
+
   const handleDeleteParty = async (partyId: string, dateStr: string) => {
     if (!db || !user || !isAdmin) return;
     try {
@@ -2499,6 +2591,10 @@ export default function App() {
               onDeleteParty={handleDeleteParty}
               currentMonth={currentMonth}
               setCurrentMonth={setCurrentMonth}
+              availableServices={partyServicesCatalog}
+              onUpdateServicesCatalog={handleUpdatePartyServicesCatalog}
+              retentionFollowUps={retentionFollowUps}
+              onUpdateRetentionFollowUp={handleUpdateRetentionFollowUp}
             />
           </Suspense>
         )}

@@ -9,6 +9,16 @@ export interface PartyChecklistItem {
   category?: 'audio' | 'painting' | 'games' | 'workshops' | 'custom' | string;
 }
 
+export interface PartyInstallment {
+  id: string;
+  label?: string; // Ex: "Entrada", "2ª Parcela", "Saldo na véspera"
+  amount: number; // Valor em R$
+  percentage?: number; // % calculado automaticamente sobre o valor total do contrato
+  dueDate: string; // YYYY-MM-DD
+  isPaid: boolean;
+  paidAt?: string; // ISO string when marked as paid
+}
+
 export interface PartyDetails {
   id: string; // Key: `${date}_${partyId}` or unique ID
   date: string; // YYYY-MM-DD
@@ -22,16 +32,32 @@ export interface PartyDetails {
   birthdayPersonName?: string;
   birthdayPersonAge?: string | number;
   theme?: string; // Tema da festa (ex: Super-Heróis, Safari, etc.)
+  childrenCount?: number; // Quantidade prevista de crianças
+  motherName?: string; // Nome da mãe ou responsável direta no evento (quando difere do contratante)
   contractorName?: string;
+  contractorDocument?: string; // CPF ou RG (confidencial - exclusivo Admins)
   contractorPhone?: string;
   contractorEmail?: string;
   contractorNotes?: string; // Observações especiais, restrições ou alergias
   services?: string[]; // Serviços contratados (ex: Pintura, Oficinas, Balões, etc.)
   checklist?: PartyChecklistItem[];
+  saleDate?: string; // YYYY-MM-DD (data do fechamento da venda, independente da data do evento)
   totalPrice?: number;
+  installments?: PartyInstallment[];
   assignedEmployeeIds?: string[];
+  googleCalendarEventId?: string;
+  googleCalendarEventUrl?: string;
+  googleCalendarLastSyncedAt?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type RetentionFollowUpStatus = 'pending' | 'contacted' | 'dismissed';
+
+export interface RetentionFollowUpRecord {
+  status: RetentionFollowUpStatus;
+  updatedAt: string;
+  updatedBy?: string;
 }
 
 export type SpecialPayMode = 'default_party' | 'default_daily' | 'fixed' | 'bonus';
